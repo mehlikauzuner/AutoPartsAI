@@ -1,0 +1,42 @@
+[
+  {
+    "vin": "VF1RJA002M0000001",
+    "brand": "Renault",
+    "model": "Clio",
+    "year": 2021,
+    "engine": "1.0 TCe 100",
+    "fuel_type": "Benzin"
+  },
+  {
+    "vin": "WVWZZZ1K2AW000002",
+    "brand": "Volkswagen",
+    "model": "Golf",
+    "year": 2010,
+    "engine": "1.6 TDI",
+    "fuel_type": "Dizel"
+  },
+  {
+    "vin": "W0L0SDL00G6000003",
+    "brand": "Opel",
+    "model": "Corsa",
+    "year": 2016,
+    "engine": "1.4",
+    "fuel_type": "Benzin"
+  },
+  {
+    "vin": "NLHBA51A7CY000004",
+    "brand": "Hyundai",
+    "model": "i20",
+    "year": 2012,
+    "engine": "1.4 CRDi",
+    "fuel_type": "Dizel"
+  },
+  {
+    "vin": "NM0LS7E73F1200005",
+    "brand": "Ford",
+    "model": "Transit Connect",
+    "year": 2015,
+    "engine": "1.6 TDCi",
+    "fuel_type": "Dizel"
+  }
+]
