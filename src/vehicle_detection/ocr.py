@@ -4,7 +4,7 @@ import os
 
 import pytesseract
 from dotenv import load_dotenv
-from PIL import Image
+from PIL import Image, ImageEnhance, ImageFilter, ImageOps
 
 # Proje kökündeki .env dosyası varsa yükle. TESSERACT_CMD tanımlı değilse
 # pytesseract, sistem PATH'indeki `tesseract` komutunu kullanır.
@@ -20,43 +20,41 @@ def extract_text(image_path: str) -> str:
     if not path.exists():
         raise FileNotFoundError(f"Image not found: {image_path}")
 
-    with Image.open(path) as image:
-        # Önce görselin tamamını oku.
+    with Image.open(path) as source:
+        image = ImageOps.exif_transpose(source).convert("RGB")
+        # İlk olarak ruhsatın tamamını tek seferde oku.
         text = pytesseract.image_to_string(image, lang="tur", config="--psm 6")
         upper_text = text.upper()
-
-        # Etiketlerden biri eksikse sol taraftaki araç tablosunun tamamını yeniden tara.
-        field_labels = (
+        required_labels = (
             ("VIN", "SASI", "ŞASİ"),
             ("MARKA",),
-            ("TİP", "TIP", "MODEL:"),
+            ("TIP", "TİP", "MODEL:"),
             ("MODEL YILI", "YIL:"),
-            ("MOTOR HACMİ", "MOTOR HACMI"),
+            ("MOTOR HACMI", "MOTOR HACMİ"),
             ("YAKIT",),
         )
-        if not all(any(label in upper_text for label in labels) for labels in field_labels):
-            width, height = image.size
-            strip_height = max(1, int(height * 0.075))
-            step = max(1, int(height * 0.05))
-            target_width = min(width, 2000)
-            strips = []
 
-            # Biraz üst üste gelen şeritler satırların kesilmesini önler.
-            for top in range(0, height, step):
-                strip = image.crop((0, top, width // 2, min(top + strip_height, height))).convert("L")
-                resized_height = max(1, int(strip.height * target_width / strip.width))
-                strips.append(strip.resize((target_width, resized_height)))
+        # Gerekli alanlar okunmuşsa ek OCR geçişi yapmadan sonucu döndür.
+        if all(any(label in upper_text for label in group) for group in required_labels):
+            return text.strip()
 
-            gap = max(4, target_width // 150)
-            montage_height = sum(strip.height for strip in strips) + gap * (len(strips) - 1)
-            montage = Image.new("L", (target_width, montage_height), color=255)
-            top = 0
-            for strip in strips:
-                montage.paste(strip, (0, top))
-                top += strip.height + gap
+        # Eksik alan varsa eski ruhsat akışındaki gibi sol araç tablosunu şeritlere böl.
+        gray = ImageOps.grayscale(image)
+        gray = ImageOps.autocontrast(gray)
+        table = gray.crop((0, 0, gray.width // 2, gray.height))
+        strip_height = max(80, int(table.height * 0.12))
+        step = max(40, int(strip_height * 0.65))
+        strip_texts = []
 
-            # Tüm şeritleri tek ek Tesseract çağrısında oku.
-            extra_text = pytesseract.image_to_string(montage, lang="tur", config="--psm 6")
-            text = f"{text}\n{extra_text}"
+        # Üst üste bindirilen şeritler alanların iki parçaya bölünmesini önler.
+        for top in range(0, table.height, step):
+            strip = table.crop((0, top, table.width, min(top + strip_height, table.height)))
+            strip = strip.resize((strip.width * 2, strip.height * 2), Image.Resampling.LANCZOS)
+            strip = ImageEnhance.Contrast(strip).enhance(1.35)
+            strip = strip.filter(ImageFilter.MedianFilter(size=3))
+            strip_texts.append(pytesseract.image_to_string(strip, lang="tur", config="--psm 6"))
+
+        # Tam görüntü ve hedefli şerit okumalarını birlikte parser'a ver.
+        text = "\n".join([text, *strip_texts])
 
     return text.strip()

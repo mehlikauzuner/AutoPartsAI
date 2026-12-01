@@ -31,3 +31,4 @@ websockets==17.4
 
 pytesseract==0.3.13
 Pillow==13.0.0
+playwright==1.64.0

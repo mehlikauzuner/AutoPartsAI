@@ -2,9 +2,11 @@ from datetime import date
 from typing import Optional
 from pydantic import BaseModel, Field, field_validator
 
+from src.vehicle_detection.vin import normalize_vin
+
 
 class Vehicle(BaseModel):
-    """Represent a vehicle and its identification information."""
+    """Aracı ve kimlik bilgilerini temsil eder."""
 
     vin: str = Field(..., min_length=17, max_length=17)
     brand: str = Field(..., min_length=1)
@@ -16,19 +18,14 @@ class Vehicle(BaseModel):
     @field_validator("vin")
     @classmethod
     def validate_vin(cls, value: str) -> str:
-        """Validate the VIN format."""
-        value = value.strip().upper()
-        if len(value) != 17:
-            raise ValueError("VIN must contain exactly 17 characters")
-        if not value.isalnum() or any(char in value for char in "IOQ"):
-            raise ValueError("VIN contains invalid characters")
-        return value
+        # VIN biçimini ortak Türkiye doğrulayıcısıyla denetle.
+        return normalize_vin(value)
 
     @field_validator("brand", "model")
     @classmethod
     def validate_required_text(cls, value: str) -> str:
-        """Prevent empty brand and model values."""
+        """Marka ve model alanlarının boş olmasını engeller."""
         value = value.strip()
         if not value:
-            raise ValueError("This field cannot be empty")
+            raise ValueError("Bu alan boş olamaz")
         return value
