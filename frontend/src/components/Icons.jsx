@@ -60,6 +60,9 @@ const paths = {
     </>
   ),
   x: <path d="M6 6l12 12M18 6L6 18" />,
+  tag: <path d="M3 12V4h8l10 10-8 8L3 12zM7.5 7.5h.01" />,
+  print: <path d="M7 9V3h10v6M7 17H4v-7h16v7h-3M7 14h10v7H7z" />,
+  refresh: <path d="M20 11A8 8 0 006 5.3L4 8M4 3v5h5M4 13a8 8 0 0014 5.7l2-2.7M20 21v-5h-5" />,
   swap: <path d="M4 8h13l-3-3M20 16H7l3 3" />,
   chart: <path d="M4 20V10M10 20V4M16 20v-7M22 20H2" />,
   list: <path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01" />,

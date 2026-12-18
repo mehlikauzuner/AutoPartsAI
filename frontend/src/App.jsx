@@ -6,6 +6,7 @@ import CategoryPanel from "./components/CategoryPanel.jsx";
 import QuoteBar from "./components/QuoteBar.jsx";
 import CrossSearch from "./components/CrossSearch.jsx";
 import StatsModal from "./components/StatsModal.jsx";
+import PriceQuote from "./components/PriceQuote.jsx";
 
 function loadQuote() {
   try {
@@ -398,6 +399,24 @@ export default function App() {
             </div>
             {stage !== "ready" && <p className="muted small">Araç tanımlanınca butonlar açılır.</p>}
           </section>
+        )}
+
+        {/* Fiyat teklifi (bayi) */}
+        {stage === "ready" && (
+          <PriceQuote
+            vin={vin}
+            categories={categories}
+            selected={selected}
+            vehicleTitle={vehicleName ? splitVehicle(vehicleName).title : [registration?.brand, registration?.model].filter(Boolean).join(" ")}
+            registration={registration}
+            request={{
+              ...hints,
+              year: hints.year || registration?.model_year,
+              brand: registration?.brand,
+              model: registration?.model,
+              type_code: registration?.type_code,
+            }}
+          />
         )}
 
         {/* 4) Sonuçlar */}

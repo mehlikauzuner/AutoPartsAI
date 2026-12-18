@@ -143,6 +143,7 @@ VIN + registration hints ──► Bosch catalog (vehicle fitment, part numbers)
         ├─ Brakes ─────► Bosch numbers ─► ZF/TRW and Brembo cross reference
         ├─ Bulbs ──────► Niken (bulb type per position)
         └─ Filters, wipers, battery ─► Bosch
+Found parts ──► wholesaler prices (YKS, Güngör B2B; by OEM / Bosch number) ──► cheapest in-stock offer ──► printable price quote
 Selected parts ──► quote list (CSV/Excel export, print/PDF)
 ```
 
@@ -162,6 +163,21 @@ When the VIN alone returns too many Bosch vehicles, the app fills Bosch's own **
 
 Sources not used: sileceksepeti.com uses Cloudflare bot protection, so wipers come from the Bosch catalog instead. Content from these sites is for this non-commercial prototype; check each provider's terms before any commercial use.
 
+## Wholesaler (toptancı) module
+
+After the parts are found, the app looks up each part's OEM number (Teknorot) or Bosch number in the B2B sites of the configured wholesalers, merges the offers and suggests the cheapest offer that is in stock, showing which wholesaler and which depot or branch it is in. The quote can be edited (brand, quantity, include/exclude) and printed or saved as PDF.
+
+| Wholesaler | Site | Status |
+| --- | --- | --- |
+| YKS Otomotiv | b2b.yksoto.com (Eryaz) | Active: special price, discount, depot stock |
+| Güngör Otomotiv | b4b.gungorotomotiv.net (Eryaz) | Active: special price from the product window, discount, depot stock |
+| Dinamik Otomotiv | bayi.adaoto.com.tr | Disabled: the site's firewall rejects automated logins |
+| Oto İsmail | b2b.otoismail.com.tr | Disabled: the login requires a human security check |
+
+Accounts live only in `.env` (see `.env.example`, e.g. `YKS_MUSTERI_KODU`, `YKS_KULLANICI`, `YKS_SIFRE`); `.env` is ignored by Git and re-read on every request. Special prices are treated as excluding VAT and 20% VAT is added for comparison. The adapters only search; they never touch the cart or orders. When a site's layout changes, a screenshot of the failing step is saved to `data/debug/`.
+
+**Adding a wholesaler:** write `src/pricing/<name>.py` with `credentials_configured()` and `search_prices(codes)` returning, per code, offers with `supplier`, `stock_code`, `brand`, `name`, `price_with_vat` and `in_stock_at`, then add one `Supplier(...)` line to `SUPPLIERS` in `src/pricing/suppliers.py`. For another Eryaz-based site, adding an `EryazSite(...)` definition in `eryaz.py` is enough. Do not bypass a site's bot protection; ask the wholesaler for API access instead.
+
 ## API endpoints
 
 | Method | Path | Description |
@@ -176,6 +192,9 @@ Sources not used: sileceksepeti.com uses Cloudflare bot protection, so wipers co
 | `GET` | `/parts/cross-reference?code=...` | Equivalent parts for any Bosch / OEM / competitor number from ZF (TRW, Lemförder), Brembo and Teknorot |
 | `GET` | `/registrations/stats` | OCR performance: per-field read rate and accuracy against user-confirmed values |
 | `POST` | `/registrations/evaluate` | Re-reads every saved registration image with the current OCR and recomputes the performance report |
+| `GET` | `/pricing/status` | Which wholesaler accounts are configured in `.env` (passwords are never returned) |
+| `POST` | `/pricing/quote` | Prices from every configured wholesaler for the parts of the selected categories; per part, the cheapest in-stock offer is suggested with wholesaler and depot |
+| `GET` | `/pricing/search?code=...` | Prices of one part number from every wholesaler (`supplier=yks` for one, `fresh=true` skips the 12 h cache) |
 | `GET` | `/parts/categories` | Part category buttons and the sources behind each (Bosch, Niken, planned: Teknorot) |
 | `GET` | `/parts/by-category/{key}?vin=...` | Results of one category from all of its sources; Bosch is searched once per VIN and cached |
 | `GET` | `/bulbs?vehicle=...&year=...` | Bulb types per position from Niken for a Bosch vehicle name |
@@ -212,7 +231,7 @@ src/vehicle_detection/   OCR (ocr.py), registration-field parsing (registration.
 src/storage/             SQLite storage for read registrations
 src/parts_sources/       Part categories (categories.py) and their data sources (sources.py); add new sites here
 src/parts_lookup/        Bosch web adapter and SQLite fitment cache
-src/pricing/             Pricing module (not implemented yet)
+src/pricing/             Wholesaler module: suppliers.py (registry), eryaz.py (YKS, Güngör), service.py (quote builder)
 src/parts_lookup/        Bosch, Niken, Teknorot adapters and cross reference (crossref.py: ZF/TRW, Brembo, Teknorot)
 src/warehouse/           Warehouse module (not implemented yet)
 data/                    Local test images (ignored by Git)

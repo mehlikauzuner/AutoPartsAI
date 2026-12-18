@@ -119,3 +119,24 @@ export async function evaluateOcr() {
   if (!res.ok) throw new Error("Ölçüm yapılamadı.");
   return res.json();
 }
+
+/** Bayi hesabı tanımlı mı. */
+export async function getPricingStatus() {
+  const res = await fetch("/pricing/status");
+  if (!res.ok) throw new Error("Fiyat durumu alınamadı.");
+  return res.json();
+}
+
+/** Seçilen kategoriler için bayi fiyat teklifi. */
+export async function getQuote(body) {
+  const clean = Object.fromEntries(Object.entries(body).filter(([, v]) => v !== "" && v !== null && v !== undefined));
+  for (const k of ["power_kw", "displacement_cc", "year"]) if (clean[k]) clean[k] = Number(clean[k]);
+  const res = await fetch("/pricing/quote", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(clean),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(errorMessage(data, "Fiyatlar alınamadı."));
+  return data;
+}

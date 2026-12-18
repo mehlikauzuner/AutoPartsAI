@@ -315,13 +315,31 @@ footer.fineprint { padding: 0 20px 20px; }
 
 @media print {
   body * { visibility: hidden; }
-  .modal.quote, .modal.quote * { visibility: visible; }
-  .modal-back { position: absolute; inset: 0; background: none; display: block; padding: 0; }
-  .modal.quote { position: absolute; left: 0; top: 0; width: 100%; max-height: none; box-shadow: none; }
+  body[data-print="list"] .modal.quote, body[data-print="list"] .modal.quote * { visibility: visible; }
+  body[data-print="list"] .modal-back { position: absolute; inset: 0; background: none; display: block; padding: 0; }
+  body[data-print="list"] .modal.quote { position: absolute; left: 0; top: 0; width: 100%; max-height: none; box-shadow: none; }
+  body[data-print="price"] .print-area, body[data-print="price"] .print-area * { visibility: visible; }
+  body[data-print="price"] .print-area { position: absolute; left: 0; top: 0; width: 100%; }
+  .print-only { display: inline !important; }
+  .quote-header.print-only { display: block !important; margin-bottom: 12px; font-size: 13px; line-height: 1.6; }
+  .quote-header h2 { font-size: 20px; margin-bottom: 4px; }
   .no-print { display: none !important; }
+  .price-table tr.off { display: none; }
+  @page { margin: 14mm; }
 }
 @media (max-width: 760px) {
   .modes button { padding: 6px 10px; font-size: 13px; }
   .stats-kv { grid-template-columns: repeat(2, 1fr); }
   .bar-right .ghost { display: none; }
 }
+
+/* ================= Fiyat teklifi ================= */
+.print-only { display: none; }
+.head-actions { margin-left: auto; display: flex; gap: 8px; }
+.price-table td, .price-table th { vertical-align: top; }
+.price-table .num { text-align: right; white-space: nowrap; }
+.price-table select { max-width: 320px; padding: 4px 6px; border: 1px solid var(--line); border-radius: 8px; font-size: 13px; background: var(--card); }
+.price-table tr.off td { opacity: .45; }
+.price-table tfoot td { border-top: 2px solid #1f1f1f; padding-top: 10px; }
+.p-info.in-stock { color: var(--green); }
+.price-table td > strong + .p-info { display: block; margin-top: 2px; }
