@@ -28,6 +28,33 @@ def normalize_turkish_characters(text: str) -> str:
     }))
 
 
+_POWER = re.compile(r"(?:MOTOR\s*GUCU|\(P\.?\s*2\))[^\n\d]{0,40}(\d{2,3})(?:[.,]\d+)?\s*(?:KW)?", re.IGNORECASE)
+_DISPLACEMENT = re.compile(r"SILINDIR\s*HACMI[^\n\d]{0,40}(\d[.,]?\d{3})", re.IGNORECASE)
+_ENGINE_NO = re.compile(r"MOTOR\s*(?:NO|NUMARASI)\s*[:|.]?\s*([A-Z0-9][A-Z0-9 \-]{3,24})", re.IGNORECASE)
+_ENGINE_CODE = re.compile(r"^([A-Z]{3,4})\d{4,}$")
+
+
+def extract_engine_details(text: str) -> dict:
+    """Ruhsat metninden motor gücü (kW), silindir hacmi, motor no ve motor kodunu çıkarır.
+
+    Motor kodu, motor numarasının harf önekidir (ör. 'DCX 123456' -> 'DCX'); bu kural
+    VW grubu gibi birçok üreticide geçerlidir ama her markada garanti değildir.
+    """
+    text = normalize_turkish_characters(text)
+    details: dict = {}
+    if match := _DISPLACEMENT.search(text):
+        details["displacement_cc"] = int(re.sub(r"[.,]", "", match.group(1)))
+    if match := _POWER.search(text):
+        details["power_kw"] = int(match.group(1))
+    if match := _ENGINE_NO.search(text):
+        engine_number = re.sub(r"[^A-Z0-9]", "", match.group(1).split("\n")[0].upper())
+        if len(engine_number) >= 5:
+            details["engine_number"] = engine_number
+            if code := _ENGINE_CODE.match(engine_number):
+                details["engine_code"] = code.group(1)
+    return details
+
+
 def extract_vin(text: str) -> Optional[str]:
     """OCR metninden 17 karakterli VIN numarasini cikarir."""
     # VIN etiketinin yanındaki OCR metnini al; satır içi boşluk ve tireleri temizle.
@@ -121,4 +148,5 @@ def extract_vehicle_info(text: str) -> Vehicle:
         year=int(year_match.group(1)),
         engine=engine_match.group(1).strip().replace("?", "³") if engine_match else None,
         fuel_type=fuel_match.group(1).strip() if fuel_match else None,
+        **extract_engine_details(text),
     )

@@ -44,3 +44,22 @@ def test_chat_page():
     assert "AutoPartsAI" in response.text
     assert 'id="fileInput"' in response.text
     assert "/vehicles/upload-registration" in response.text
+
+
+def test_parts_search_passes_registration_hints(monkeypatch):
+    # Ruhsattan gelen motor kodu ve kW, Bosch sürüm seçimine ipucu olarak iletilir.
+    import src.api.main as main_module
+
+    captured = {}
+
+    def fake_search(vin, query=None, vehicle_hint=None, selected_candidate=None):
+        captured.update(vin=vin, hint=vehicle_hint)
+        return {"status": "ok", "vin": vin, "categories": [], "parts": [], "auto_selected": True}
+
+    monkeypatch.setattr(main_module, "search_parts", fake_search)
+    response = client.get(
+        "/parts/search",
+        params={"vin": "WVWZZZ3CZFE504355", "engine_code": "dcx", "power_kw": 88, "fuel_type": "Dizel"},
+    )
+    assert response.status_code == 200
+    assert captured["hint"] == {"engine_code": "DCX", "power_kw": 88, "fuel_type": "Dizel"}

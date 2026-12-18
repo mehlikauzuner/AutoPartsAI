@@ -33,3 +33,10 @@ dist/
 
 # Yerel test görselleri
 data/
+
+# React ön yüz
+frontend/node_modules/
+frontend/dist/
+
+# PyCharm ayarları
+.idea/
