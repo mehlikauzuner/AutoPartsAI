@@ -14,6 +14,7 @@ export default defineConfig({
       "/health": API,
       "/bulbs": API,
       "/registrations": API,
+      "/pricing": API,
     },
   },
 });

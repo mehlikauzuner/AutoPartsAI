@@ -1,5 +1,6 @@
 import { useState } from "react";
 import Icon from "./Icons.jsx";
+import { printSection } from "../print.js";
 
 // Seçilen parçalar: teklif / sipariş listesi. CSV olarak indirilebilir veya yazdırılabilir (PDF).
 function toCsv(rows, vehicle) {
@@ -75,7 +76,7 @@ export default function QuoteBar({ items, setItems, vehicle }) {
             <div className="modal-actions no-print">
               <button className="ghost" onClick={() => setItems([])}>Listeyi temizle</button>
               <button className="ghost" onClick={download}>CSV / Excel indir</button>
-              <button className="primary" onClick={() => window.print()}>Yazdır / PDF</button>
+              <button className="primary" onClick={() => printSection("list")}>Yazdır / PDF</button>
             </div>
           </div>
         </div>
