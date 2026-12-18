@@ -14,6 +14,7 @@ from typing import Any
 from playwright.sync_api import Error as PlaywrightError, TimeoutError as PlaywrightTimeoutError, sync_playwright
 
 from src.models.vehicle import Vehicle
+from src.parts_lookup.matching import auto_pick, has_hints, rank_candidates
 
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
@@ -119,6 +120,85 @@ def _save_cached_result(vin: str, result: dict[str, Any]) -> None:
         )
 
 
+# Bosch araç aramasındaki filtre kutuları (aria-label) ve ruhsat ipuçlarının karşılıkları.
+BOSCH_FILTER_LABELS = {"power_kw": "Güç (kW)", "fuel_type": "Yakıt tipi", "year": "Yıl"}
+BOSCH_FUEL_VALUES = {"dizel": "Dizel", "benzin": "Benzin", "lpg": "LPG", "hybrid": "Hibrit", "elektrik": "Elektrik"}
+
+
+def _bosch_filter_values(hints: dict[str, Any] | None) -> list[tuple[str, str]]:
+    """Ruhsat ipuçlarını Bosch filtre kutusu değerlerine çevirir (öncelik sırasıyla)."""
+    if not hints:
+        return []
+    values: list[tuple[str, str]] = []
+    kw = hints.get("power_kw")
+    if kw:
+        values.append((BOSCH_FILTER_LABELS["power_kw"], f"{float(kw):.2f}"))
+    fuel = str(hints.get("fuel_type") or "").replace("İ", "I").replace("ı", "i").lower()
+    for key, label in BOSCH_FUEL_VALUES.items():
+        if key in fuel or (key == "dizel" and ("dies" in fuel or "motorin" in fuel)) or (key == "hybrid" and "hib" in fuel):
+            values.append((BOSCH_FILTER_LABELS["fuel_type"], label))
+            break
+    year = hints.get("year")
+    if year:
+        values.append((BOSCH_FILTER_LABELS["year"], str(int(year))))
+    return values
+
+
+def _dismiss_privacy_banner(page: Any) -> None:
+    """Bosch'un çerez penceresini kapatır (önce 'reddet', olmazsa pencereyi DOM'dan kaldırır)."""
+    try:
+        for name in ("Tümünü reddet", "Reddet", "Sadece gerekli çerezler"):
+            button = page.get_by_role("button", name=name, exact=True)
+            if button.count() and button.first.is_visible():
+                button.first.click(timeout=3000)
+                page.wait_for_timeout(300)
+                break
+        page.evaluate("document.querySelectorAll('dock-privacy-settings').forEach(e => e.remove())")
+    except PlaywrightError:
+        pass
+
+
+def _click(locator: Any) -> None:
+    """Normal tıklama; üstte başka bir katman varsa öğeye doğrudan tıklama olayı gönderir."""
+    try:
+        locator.click(timeout=3000)
+    except PlaywrightError:
+        locator.dispatch_event("click")
+
+
+def _apply_bosch_filters(page: Any, hints: dict[str, Any] | None) -> list[str]:
+    """Sürüm listesi görünmüyorsa Bosch'un kendi filtrelerini ruhsat bilgileriyle doldurur.
+
+    Bosch bir VIN için yüzlerce sürüm bulduğunda listeyi göstermez ve aramayı daraltmayı ister.
+    Yalnızca Bosch'un sunduğu seçenekler seçilir; eşleşen seçenek yoksa o filtre atlanır.
+    Döndürülen liste uygulanan filtreleri açıklar (ör. ["Güç (kW): 88.00"]).
+    """
+    applied: list[str] = []
+    _dismiss_privacy_banner(page)
+    for label, value in _bosch_filter_values(hints):
+        if page.locator('a[id^="vehicle"]').count():
+            break
+        dropdown = page.locator(".A-AA-SearchDropDown").filter(has=page.locator(f'[role="listbox"][aria-label="{label}"]'))
+        if not dropdown.count():
+            continue
+        option = dropdown.first.locator(f'.A-AA-SearchDropDown__optionItem[data-value="{value}"]')
+        if not option.count():
+            continue
+        try:
+            _click(dropdown.first.locator('[role="listbox"]'))
+            page.wait_for_timeout(300)
+            _click(option.first)
+            page.wait_for_timeout(1500)
+            applied.append(f"{label}: {value}")
+        except PlaywrightError:
+            continue
+    try:
+        page.locator('a[id^="vehicle"]').first.wait_for(state="visible", timeout=6000)
+    except PlaywrightTimeoutError:
+        pass
+    return applied
+
+
 def _norm(value: str) -> str:
     return re.sub(r"[^a-z0-9]+", "", value.casefold())
 
@@ -129,40 +209,6 @@ def _clean_part_name(value: str) -> str:
     if len(name) < 3 or not re.search(r"[A-Za-zÇĞİÖŞÜçğıöşü]{3}", name):
         return "Ürün adı katalogda okunamadı"
     return name
-
-
-def _candidate_score(candidate: str, hints: dict[str, Any] | None) -> tuple[int, int]:
-    # Bosch birden fazla araç döndürürse yerel araç bilgileriyle adayları sırala.
-    if not hints:
-        return 0, 0
-    candidate_norm = _norm(candidate)
-    score = 0
-    required = 0
-    for key in ("brand", "model", "year", "engine"):
-        value = hints.get(key)
-        if value is None or not str(value).strip():
-            continue
-        required += 1
-        token = _norm(str(value))
-        matches = bool(token and token in candidate_norm)
-        if key == "engine" and not matches:
-            displacement = re.search(r"\b(\d{3,5})\s*(?:cm(?:3|³)?)?\b", str(value), re.IGNORECASE)
-            if displacement:
-                liters = format(round(int(displacement.group(1)) / 1000, 1), ".1f")
-                matches = bool(re.search(rf"(?<!\d){re.escape(liters)}(?!\d)", candidate, re.IGNORECASE))
-        if matches:
-            score += 1
-        elif key in {"brand", "model"}:
-            return -1, required
-    fuel = _norm(str(hints.get("fuel_type") or ""))
-    if fuel:
-        if any(word in fuel for word in ("benzin", "petrol")) and "lpg" in candidate_norm:
-            score -= 1
-        elif any(word in fuel for word in ("diesel", "dizel")) and "dci" in candidate_norm:
-            score += 1
-        elif "hybrid" in candidate_norm and "hybrid" in fuel:
-            score += 1
-    return score, required
 
 
 def _extract_parts(page: Any) -> list[dict[str, Any]]:
@@ -242,6 +288,9 @@ class BoschWebCatalog:
                     reject_cookies.first.click()
                     reject_cookies.first.wait_for(state="hidden", timeout=8000)
                     page.wait_for_timeout(300)
+                # Çerez penceresi (dock-privacy-settings) açık kalırsa filtre tıklamalarını engeller.
+                # Onay vermeden yalnızca pencereyi sayfadan kaldır.
+                _dismiss_privacy_banner(page)
                 search_box = page.locator('input[name="O-AA-VehicleFilter__search"]')
                 search_box.wait_for(state="visible", timeout=30000)
                 search_box.fill(vin)
@@ -251,9 +300,15 @@ class BoschWebCatalog:
                 except PlaywrightTimeoutError:
                     pass
 
+                applied_filters: list[str] = []
+                if not page.locator('a[id^="vehicle"]').count():
+                    applied_filters = _apply_bosch_filters(page, vehicle_hint)
                 candidates = page.locator('a[id^="vehicle"]').all()
                 candidate_names = [candidate.inner_text().strip() for candidate in candidates]
                 chosen: str | None = None
+                ranked = rank_candidates(candidate_names, vehicle_hint)
+                ranked_payload = [r.to_dict() for r in ranked] if has_hints(vehicle_hint) else None
+                auto_selected = None
 
                 if selected_candidate:
                     matches = [name for name in candidate_names if name == selected_candidate]
@@ -269,12 +324,11 @@ class BoschWebCatalog:
                     chosen = matches[0]
                 elif len(candidate_names) == 1:
                     chosen = candidate_names[0]
-                elif candidate_names and vehicle_hint:
-                    scored = [(_candidate_score(name, vehicle_hint), name) for name in candidate_names]
-                    best_score = max(score[0] for score, _ in scored)
-                    best = [name for score, name in scored if score[0] == best_score and best_score >= score[1] and score[1] >= 3]
-                    if len(best) == 1:
-                        chosen = best[0]
+                elif candidate_names and has_hints(vehicle_hint):
+                    # Ruhsattaki motor kodu / kW ile tek bir sürüm açıkça öne çıkıyorsa onu seç.
+                    auto_selected = auto_pick(ranked)
+                    if auto_selected:
+                        chosen = auto_selected.name
 
                 if candidate_names and not chosen:
                     browser.close()
@@ -283,8 +337,21 @@ class BoschWebCatalog:
                         "source": "bosch_web",
                         "vin": vin,
                         "vehicle": vehicle_hint,
-                        "candidates": candidate_names,
+                        "candidates": [r.name for r in ranked],
+                        "ranked": ranked_payload,
+                        "applied_filters": applied_filters,
                         "notice": "VIN birden fazla araç seçeneği verdi. Parça uyumluluğunu doğrulamak için doğru motor sürümünü seçin.",
+                    }
+
+                if not candidate_names and page.get_by_text(re.compile(r"sonuçlar? bulundu", re.IGNORECASE)).count():
+                    browser.close()
+                    return {
+                        "status": "needs_hints",
+                        "source": "bosch_web",
+                        "vin": vin,
+                        "candidates": [],
+                        "applied_filters": applied_filters,
+                        "notice": "Bosch bu şasi numarası için çok sayıda araç buldu. Motor gücü (kW), yakıt ve model yılını girerek aramayı daraltın.",
                     }
 
                 if chosen:
@@ -307,6 +374,12 @@ class BoschWebCatalog:
                     "catalog_url": page.url,
                     "vin": vin,
                     "vehicle": {"selected": chosen} if chosen else vehicle_hint,
+                    # Kullanıcı otomatik seçimi değiştirebilsin diye diğer sürümler de döner.
+                    "candidates": [r.name for r in ranked] if len(candidate_names) > 1 else [],
+                    "ranked": ranked_payload if len(candidate_names) > 1 else None,
+                    "auto_selected": bool(auto_selected),
+                    "selection_reasons": auto_selected.reasons if auto_selected else [],
+                    "applied_filters": applied_filters,
                     "categories": parts_by_category,
                     "parts": [part for category in parts_by_category for part in category["parts"]],
                     "notice": "Parça uyumluluğu Bosch Türkiye ürün kataloğundan alındı; stok ve fiyat bilgisi bu aramada sunulmuyor.",

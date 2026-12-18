@@ -14,6 +14,11 @@ class Vehicle(BaseModel):
     year: int = Field(..., ge=1900, le=date.today().year)
     engine: Optional[str] = None
     fuel_type: Optional[str] = None
+    # Ruhsattan okunabilen ve Bosch sürüm seçiminde kullanılan motor bilgileri
+    power_kw: Optional[int] = Field(default=None, ge=1, le=2000)
+    displacement_cc: Optional[int] = Field(default=None, ge=50, le=20000)
+    engine_number: Optional[str] = None
+    engine_code: Optional[str] = None
 
     @field_validator("vin")
     @classmethod

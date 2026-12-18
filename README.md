@@ -4,7 +4,9 @@ AutoPartsAI is a Python/FastAPI prototype that reads vehicle information from re
 
 ## Current features
 
-- Reads the full registration image with Turkish Tesseract OCR, then scans overlapping horizontal strips if required field labels are missing.
+- Reads real Turkish registration photos (ruhsat) with RapidOCR (PaddleOCR models on ONNX Runtime): finds the document, corrects perspective, reads several preprocessed variants and votes per field. Tesseract (Turkish) is used as an optional extra pass when installed.
+- Extracts chassis no (VIN), engine no, plate, brand, trade name, type, model year, registration dates, vehicle class, body type, colour, displacement, power and fuel type, each with a confidence score. VIN OCR errors are corrected (O/0, I/1, digit-only last four) and the brand falls back to the VIN manufacturer code.
+- Saves every read registration to SQLite (`data/autoparts.sqlite3`) with a copy of the image in `data/registrations/`; wrong or missing fields can be corrected with `PATCH /registrations/{id}`.
 - Validates the Turkish 17-character VIN structure, rejects I/O/Q, and requires digits in the final four positions. Synthetic fixtures also use a computed 9th-position check digit.
 - Searches the live Bosch Türkiye catalog using the VIN only, lists part names and numbers by category, and asks the customer to choose if the VIN returns multiple vehicle variants.
 - Caches successful Bosch fitment results in a local SQLite database for seven days by default.
@@ -19,8 +21,8 @@ Registration images and local vehicle fixtures are test data. Synthetic VINs are
 
 - Python 3
 - Playwright Chromium browser
-- Tesseract OCR
-- Tesseract Turkish language data (`tur`)
+- Python packages in `requirements.txt` (RapidOCR, ONNX Runtime and OpenCV are installed by pip; no separate OCR program is needed)
+- Optional: Tesseract OCR with Turkish language data (`tur`) for an extra OCR pass
 
 ### macOS
 
@@ -104,6 +106,7 @@ uvicorn src.api.main:app --reload
 
 Open these addresses in your browser:
 
+- **Main screen: <http://127.0.0.1:8000/app/>** — enter a VIN or upload a registration photo, then pick part categories (front axle, filter set, wiper set, brakes, bulbs, battery). Served from `frontend/dist`; rebuild it with `cd frontend && npm run build:app` after changing the React code.
 - Chat interface: <http://127.0.0.1:8000/chat>
 - API documentation: <http://127.0.0.1:8000/docs>
 - Health check: <http://127.0.0.1:8000/health>
@@ -111,6 +114,53 @@ Open these addresses in your browser:
 On the chat page, select a registration image and click **Gönder**. The extracted vehicle details appear in the conversation. If some fields cannot be read, try a clearer, straight-on image and review the results.
 
 Stop the server with `Ctrl+C` in the terminal.
+
+## React frontend
+
+A React (Vite) interface lives in `frontend/`. It uses the same FastAPI endpoints: registration upload, Bosch VIN verification with variant selection, and parts grouped by category with search.
+
+Requirements: [Node.js](https://nodejs.org) 18 or newer (`brew install node` on macOS).
+
+Run the API first (see above), then in a second terminal:
+
+```bash
+cd frontend
+npm install        # first time only
+npm run dev
+```
+
+Open <http://localhost:5173>. During development Vite forwards `/parts`, `/vehicles` and `/health` requests to `http://127.0.0.1:8000`, so no CORS setup is needed.
+
+## System flow
+
+```text
+Registration photo ──► OCR (RapidOCR + optional Tesseract) ──► field parser (VIN, engine no, brand, type…)
+        │                                                             │
+        └──────────────► saved to SQLite (data/autoparts.sqlite3) ◄───┘  ── user corrections = ground truth
+                                                                         └► OCR accuracy report
+VIN + registration hints ──► Bosch catalog (vehicle fitment, part numbers)
+        ├─ Front axle ─► Teknorot API (brand/model/chassis code → products, OEM and cross codes)
+        ├─ Brakes ─────► Bosch numbers ─► ZF/TRW and Brembo cross reference
+        ├─ Bulbs ──────► Niken (bulb type per position)
+        └─ Filters, wipers, battery ─► Bosch
+Selected parts ──► quote list (CSV/Excel export, print/PDF)
+```
+
+## Data sources
+
+| Source | What it provides | How |
+| --- | --- | --- |
+| Teknorot catalog | Front axle parts (tie rod ends, ball joints, control arms…) with OEM and cross codes; matched by brand, trade name and the registration's type code (chassis code) | Plain HTTP JSON API, cached 7 days |
+| ZF Aftermarket (TRW, Lemförder, Sachs) | Equivalent of a Bosch / OEM number | Plain HTTP JSON, cached 30 days |
+| Brembo | Equivalent brake pads / discs for a Bosch / OEM number | Plain HTTP (server-rendered page), cached 30 days |
+| Bosch Türkiye catalog | Vehicle identification from VIN; filters, brakes, wipers, bulbs and front-axle parts (part numbers) | Playwright, one lookup per user request, cached 7 days |
+| Niken "Ampulümü Bul" | Bulb type per position (low/high beam, fog, signal…) | Plain HTTP (`get_models.php`, `get_years.php`, `get_bulbs.php`), cached 30 days |
+
+When the VIN alone returns too many Bosch vehicles, the app fills Bosch's own **Güç (kW)**, **Yakıt tipi** and **Yıl** filters from the registration details. If it still cannot narrow the list, `/parts/search` answers 409 with `code: "needs_hints"` and the UI asks for engine details.
+
+`GET /bulbs?vehicle=<Bosch vehicle name>&year=2015` maps the Bosch name (brand, model, body such as *Variant* → *Station Wagon*) to Niken's brand/model/year range. If the body type is unknown and bulbs differ by body, it returns `status: "ambiguous"` with each body's bulbs.
+
+Sources not used: sileceksepeti.com uses Cloudflare bot protection, so wipers come from the Bosch catalog instead. Content from these sites is for this non-commercial prototype; check each provider's terms before any commercial use.
 
 ## API endpoints
 
@@ -123,7 +173,16 @@ Stop the server with `Ctrl+C` in the terminal.
 | `GET` | `/vehicles/lookup/{vin}` | Resolves one of the synthetic demo VINs |
 | `POST` | `/part-requests` | Validates and returns a part request |
 | `GET` | `/parts/search?vin=...` | Searches Bosch using VIN only and returns products grouped by category; optional `q` filters results and `candidate` selects a returned vehicle variant |
-| `POST` | `/vehicles/upload-registration` | Processes a registration image with OCR |
+| `GET` | `/parts/cross-reference?code=...` | Equivalent parts for any Bosch / OEM / competitor number from ZF (TRW, Lemförder), Brembo and Teknorot |
+| `GET` | `/registrations/stats` | OCR performance: per-field read rate and accuracy against user-confirmed values |
+| `POST` | `/registrations/evaluate` | Re-reads every saved registration image with the current OCR and recomputes the performance report |
+| `GET` | `/parts/categories` | Part category buttons and the sources behind each (Bosch, Niken, planned: Teknorot) |
+| `GET` | `/parts/by-category/{key}?vin=...` | Results of one category from all of its sources; Bosch is searched once per VIN and cached |
+| `GET` | `/bulbs?vehicle=...&year=...` | Bulb types per position from Niken for a Bosch vehicle name |
+| `POST` | `/vehicles/upload-registration` | Reads a registration photo, saves it and returns all fields with confidence scores (422 with the partial record if the VIN cannot be read) |
+| `GET` | `/registrations` | Lists saved registrations (newest first, optional `vin` filter) |
+| `GET` | `/registrations/{id}` | One saved registration (`include_text=true` adds the masked OCR text) |
+| `PATCH` | `/registrations/{id}` | Corrects fields of a saved registration and marks it confirmed |
 
 See `/docs` for request and response examples.
 
@@ -149,10 +208,12 @@ python -m pytest
 config/                  Application configuration
 src/api/                 FastAPI endpoints and chat interface
 src/models/              Vehicle and part-request models
-src/vehicle_detection/   OCR and registration-field parsing
+src/vehicle_detection/   OCR (ocr.py), registration-field parsing (registration.py), VIN rules, WMI brands
+src/storage/             SQLite storage for read registrations
+src/parts_sources/       Part categories (categories.py) and their data sources (sources.py); add new sites here
 src/parts_lookup/        Bosch web adapter and SQLite fitment cache
 src/pricing/             Pricing module (not implemented yet)
-src/cross_reference/     Part cross-reference module (not implemented yet)
+src/parts_lookup/        Bosch, Niken, Teknorot adapters and cross reference (crossref.py: ZF/TRW, Brembo, Teknorot)
 src/warehouse/           Warehouse module (not implemented yet)
 data/                    Local test images (ignored by Git)
 tests/                   API and model tests
@@ -160,7 +221,7 @@ tests/                   API and model tests
 
 ## VIN-to-Bosch flow
 
-Open `/chat` and upload a registration image or enter a VIN. The API sends only the VIN to Bosch's public vehicle search and returns parts grouped by catalog category. If Bosch returns several vehicle variants for that VIN, the chat asks the user to select one before showing parts. OCR vehicle details are displayed to the user but are not sent as fitment hints.
+Open `/chat` and upload a registration image or enter a VIN. The API sends only the VIN to Bosch's public vehicle search and returns parts grouped by catalog category. If Bosch returns several vehicle variants for that VIN, the chat asks the user to select one before showing parts. When Bosch returns several variants, registration engine details (engine code from the engine number prefix, power in kW, displacement, fuel type and model year) are used to rank them (`src/parts_lookup/matching.py`). A variant is selected automatically only when a strong signal (engine code or kW) matches and it clearly outranks the others; otherwise the user picks from the ranked list, and an automatic choice can always be changed. These details are sent as optional `/parts/search` query parameters (`engine_code`, `power_kw`, `displacement_cc`, `fuel_type`, `year`), never to Bosch.
 
 VIN checks follow Turkey's adopted vehicle rules, not U.S. WMI-prefix logic. The app checks the 17-character Turkish VIN structure (including the final four numeric positions and exclusion of I/O/Q) and can verify the ninth-position check digit using the Turkish AB/2021/535 formula. Since VIN alone does not establish vehicle category or first-registration date, lookup accepts legacy VINs where the check-digit requirement may not apply. Synthetic fixtures calculate that digit, but are not manufacturer-issued VINs and do not establish legal identity.
 

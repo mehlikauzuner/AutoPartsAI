@@ -1,0 +1,75 @@
+// Sade çizgi ikonlar (24x24, currentColor).
+const P = { fill: "none", stroke: "currentColor", strokeWidth: 1.8, strokeLinecap: "round", strokeLinejoin: "round" };
+
+const paths = {
+  filter: <path d="M4 5h16l-6 7v6l-4 2v-8L4 5z" />,
+  brake: (
+    <>
+      <circle cx="12" cy="12" r="8" />
+      <circle cx="12" cy="12" r="2.5" />
+      <path d="M12 4v2M12 18v2M4 12h2M18 12h2" />
+    </>
+  ),
+  steering: (
+    <>
+      <circle cx="12" cy="12" r="8" />
+      <circle cx="12" cy="12" r="2" />
+      <path d="M12 14v6M10.3 11L4.5 9.5M13.7 11l5.8-1.5" />
+    </>
+  ),
+  wiper: <path d="M4 18c3-8 13-12 16-12M6 18l14-12M5 18h3" />,
+  bulb: (
+    <>
+      <path d="M9 18h6M10 21h4" />
+      <path d="M12 3a6 6 0 00-3.5 10.9c.6.5 1 1.2 1 2.1h5c0-.9.4-1.6 1-2.1A6 6 0 0012 3z" />
+    </>
+  ),
+  car: (
+    <>
+      <path d="M5 16l1.5-5.5A2 2 0 018.4 9h7.2a2 2 0 011.9 1.5L19 16" />
+      <path d="M4 16h16v3H4z" />
+      <circle cx="7.5" cy="17.5" r=".5" />
+      <circle cx="16.5" cy="17.5" r=".5" />
+    </>
+  ),
+  plus: <path d="M12 5v14M5 12h14" />,
+  send: <path d="M5 12h13M13 6l6 6-6 6" />,
+  image: (
+    <>
+      <rect x="3" y="5" width="18" height="14" rx="2" />
+      <circle cx="9" cy="10" r="1.5" />
+      <path d="M21 16l-5-5-8 8" />
+    </>
+  ),
+  sliders: <path d="M4 7h10M18 7h2M4 17h4M12 17h8M14 5v4M8 15v4" />,
+  copy: (
+    <>
+      <rect x="8" y="8" width="12" height="12" rx="2" />
+      <path d="M16 8V6a2 2 0 00-2-2H6a2 2 0 00-2 2v8a2 2 0 002 2h2" />
+    </>
+  ),
+  check: <path d="M5 12l5 5 9-10" />,
+  chevron: <path d="M9 6l6 6-6 6" />,
+  spark: (
+    <path d="M12 2c.6 4.8 2.7 7.4 8 8-5.3.6-7.4 3.2-8 8-.6-4.8-2.7-7.4-8-8 5.3-.6 7.4-3.2 8-8z" fill="currentColor" stroke="none" />
+  ),
+  battery: (
+    <>
+      <rect x="3" y="7" width="18" height="12" rx="2" />
+      <path d="M7 7V5h3v2M14 7V5h3v2M7 13h3M15.5 11.5v3M14 13h3" />
+    </>
+  ),
+  x: <path d="M6 6l12 12M18 6L6 18" />,
+  swap: <path d="M4 8h13l-3-3M20 16H7l3 3" />,
+  chart: <path d="M4 20V10M10 20V4M16 20v-7M22 20H2" />,
+  list: <path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01" />,
+  external: <path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 01-1 1H5a1 1 0 01-1-1V7a1 1 0 011-1h5" />,
+};
+
+export default function Icon({ name, size = 20, className = "" }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" className={className} aria-hidden="true" {...P}>
+      {paths[name]}
+    </svg>
+  );
+}

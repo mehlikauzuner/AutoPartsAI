@@ -1,0 +1,1 @@
+"""Kalıcı veri saklama (SQLite)."""

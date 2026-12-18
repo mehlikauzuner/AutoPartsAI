@@ -82,6 +82,19 @@
   </main>
 
   <script>
+    // Ruhsat okumasını okunur metne çevirir; düşük güvenli alanlara (?) ekler.
+    function describeRegistration(r) {
+      const order = [["vin", "Şase no"], ["engine_number", "Motor no"], ["plate", "Plaka"], ["brand", "Marka"],
+        ["model", "Model"], ["model_year", "Model yılı"], ["fuel_type", "Yakıt"], ["displacement_cc", "Silindir hacmi (cm³)"],
+        ["power_kw", "Motor gücü (kW)"], ["color", "Renk"], ["first_registration_date", "İlk tescil"]];
+      const low = new Set(r.low_confidence_fields || []);
+      return order.map(([key, name]) => {
+        const value = r[key];
+        if (value === null || value === undefined || value === "") return `${name}: okunamadı`;
+        return `${name}: ${value}${low.has(key) ? " (kontrol et)" : ""}`;
+      }).join("\n");
+    }
+
     const form = document.getElementById("uploadForm");
     const input = document.getElementById("fileInput");
     const send = document.getElementById("sendButton");
@@ -215,12 +228,15 @@
         const data = await response.json();
         waiting.remove();
         if (!response.ok) {
-          addMessage("Bazı bilgiler okunamadı. Daha net ve düz bir fotoğraf deneyebilir misin?");
+          const detail = data && data.detail;
+          const partial = detail && detail.registration;
+          let text = (detail && detail.message) || (typeof detail === "string" ? detail : "Bazı bilgiler okunamadı. Daha net ve düz bir fotoğraf deneyebilir misin?");
+          if (partial) text += "\n\n" + describeRegistration(partial) + "\nŞase numarasını aşağıdaki kutuya elle yazıp arayabilirsin.";
+          addMessage(text);
         } else {
           activeVin = data.vin;
           document.getElementById("vinInput").value = data.vin;
-          const fields = [["VIN", data.vin], ["Marka", data.brand], ["Model", data.model], ["Model yılı", data.year], ["Motor hacmi", data.engine], ["Yakıt türü", data.fuel_type]];
-          addMessage("Ruhsattan bulduğum bilgiler:\n" + fields.map(([name, value]) => `${name}: ${value || "Okunamadı"}`).join("\n"));
+          addMessage("Ruhsattan bulduğum bilgiler (kayıt #" + data.registration_id + "):\n" + describeRegistration(data));
           await searchBosch(data.vin);
           input.value = "";
           document.getElementById("fileName").textContent = "JPG veya PNG dosyası seç";
