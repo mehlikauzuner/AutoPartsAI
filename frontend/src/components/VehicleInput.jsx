@@ -57,7 +57,7 @@ export default function VehicleInput({ vin, onVinChange, onUpload, onSearch, loa
           onSearch();
         }}
       >
-        <label htmlFor="vin">Şasi numarası</label>
+        <label htmlFor="vin">Şaşe numarası</label>
         <input
           id="vin"
           className="vin"

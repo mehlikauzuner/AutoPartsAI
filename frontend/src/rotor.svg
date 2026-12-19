@@ -1,0 +1,46 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-170 -170 340 340">
+  <defs>
+    <linearGradient id="steel" x2=".8" y2="1">
+      <stop stop-color="#26303b"/><stop offset=".25" stop-color="#edf2f6"/>
+      <stop offset=".5" stop-color="#717d88"/><stop offset=".8" stop-color="#dfe6ed"/><stop offset="1" stop-color="#465361"/>
+    </linearGradient>
+    <linearGradient id="paint" x2=".3" y2="1">
+      <stop stop-color="#ff785a"/><stop offset=".35" stop-color="#f03321"/><stop offset="1" stop-color="#8d0a08"/>
+    </linearGradient>
+    <g id="holes" fill="#17202a" stroke="#fff" stroke-opacity=".4">
+      <circle cy="-127" r="3"/><circle cx="6" cy="-115" r="3"/><circle cx="11" cy="-103" r="3"/><circle cx="15" cy="-91" r="3"/>
+    </g>
+    <g id="arc">
+      <use href="#holes"/><use href="#holes" transform="rotate(15)"/><use href="#holes" transform="rotate(30)"/>
+    </g>
+    <g id="bolt">
+      <circle cy="-49" r="9" stroke="#909ba4" fill="#080e14" stroke-width="2"/>
+      <circle cx="30" cy="-42" r="3" fill="#14191e"/>
+    </g>
+  </defs>
+  <g transform="rotate(22) scale(.86 1)">
+    <circle cx="17" r="140" fill="#384049" stroke="#9ea8b3"/>
+    <circle cx="10" r="136" stroke="#101820" stroke-width="9" stroke-dasharray="4 3"/>
+    <circle r="140" fill="url(#steel)" stroke="#edf3f7"/>
+    <g stroke="#1c2835" fill="none" opacity=".36">
+      <circle r="136"/><circle r="134"/><circle r="84"/><circle r="81"/>
+    </g>
+    <use href="#arc"/><use href="#arc" transform="rotate(45)"/><use href="#arc" transform="rotate(90)"/><use href="#arc" transform="rotate(135)"/>
+    <use href="#arc" transform="rotate(180)"/><use href="#arc" transform="rotate(225)"/><use href="#arc" transform="rotate(270)"/><use href="#arc" transform="rotate(315)"/>
+    <circle r="77" fill="#17212d" stroke="#414d58" stroke-width="4"/>
+    <circle cx="-9" r="71" fill="url(#steel)"/>
+    <g transform="translate(-16)">
+      <circle r="68" fill="#313c48" stroke="#c3ccd1"/>
+      <circle r="64" fill="none" stroke="#151c25" stroke-width="2"/>
+      <use href="#bolt"/><use href="#bolt" transform="rotate(72)"/><use href="#bolt" transform="rotate(144)"/><use href="#bolt" transform="rotate(216)"/><use href="#bolt" transform="rotate(288)"/>
+      <circle r="32" fill="#0b1119" stroke="url(#steel)" stroke-width="7"/>
+    </g>
+    <g transform="rotate(-32)">
+      <path id="pad" d="M100-88 137-87Q167-74 167 0T137 87L100 88 74 65 77 38 89 24V-24L77-38 74-65Z" fill="#640c0b"/>
+      <use href="#pad" transform="translate(-10 -4)" style="filter:brightness(1.4)"/>
+      <path d="M87-92H122Q154-83 154-16V16Q154 83 122 84H87L64 60V34L79 20V-28L64-42V-68Z" fill="url(#paint)" stroke="#ff7361"/>
+      <path d="M90-70Q141-6 90 62M103-70Q154-6 103 62" fill="none" stroke="#740b08" stroke-width="6"/>
+      <circle cx="81" cy="-57" r="6" fill="url(#steel)"/><circle cx="81" cy="49" r="6" fill="url(#steel)"/>
+    </g>
+  </g>
+</svg>

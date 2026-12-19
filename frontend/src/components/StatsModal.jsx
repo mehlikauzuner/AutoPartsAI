@@ -4,7 +4,7 @@ import Icon from "./Icons.jsx";
 
 // Sistem başarımı: ruhsat OCR'sinin alan bazında okuma oranı ve (onaylanan kayıtlara göre) doğruluğu.
 const LABELS = {
-  vin: "Şase no", engine_number: "Motor no", brand: "Marka", trade_name: "Ticari adı", model_year: "Model yılı",
+  vin: "Şaşe no", engine_number: "Motor no", brand: "Marka", trade_name: "Ticari adı", model_year: "Model yılı",
   fuel_type: "Yakıt", displacement_cc: "Silindir hacmi", power_kw: "Motor gücü", plate: "Plaka",
 };
 const pct = (v) => (v === null || v === undefined ? "—" : `%${Math.round(v * 100)}`);

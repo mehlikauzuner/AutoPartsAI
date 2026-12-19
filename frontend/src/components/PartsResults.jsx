@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { translatePartName } from "../translatePartName.js";
 
 // Bosch kategorilerini kullanıcının ilgilendiği gruplara ayırır.
 const GROUPS = [
@@ -130,7 +131,7 @@ export default function PartsResults({ result, selectedCandidate, bulbsSlot }) {
                   <tbody>
                     {cat.parts.map((p) => (
                       <tr key={`${p.part_number}-${p.name}`}>
-                        <td>{p.name}</td>
+                        <td>{translatePartName(p.name)}</td>
                         <td>
                           <button className="copy mono" onClick={() => copy(p.part_number)} title="Kopyala">
                             {copied === p.part_number ? "Kopyalandı" : p.part_number}

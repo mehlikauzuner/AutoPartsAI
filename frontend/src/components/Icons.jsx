@@ -50,9 +50,9 @@ const paths = {
   ),
   check: <path d="M5 12l5 5 9-10" />,
   chevron: <path d="M9 6l6 6-6 6" />,
-  spark: (
-    <path d="M12 2c.6 4.8 2.7 7.4 8 8-5.3.6-7.4 3.2-8 8-.6-4.8-2.7-7.4-8-8 5.3-.6 7.4-3.2 8-8z" fill="currentColor" stroke="none" />
-  ),
+  nut: <><path d="M12 2 21 7v10l-9 5-9-5V7Z" /><circle cx="12" cy="12" r="4" /></>,
+  search: <><circle cx="10" cy="10" r="7" /><path d="m15 15 6 6" /></>,
+  upload: <path d="M12 16V3m-5 5 5-5 5 5M4 15v5h16v-5" />,
   battery: (
     <>
       <rect x="3" y="7" width="18" height="12" rx="2" />

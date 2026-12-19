@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import Icon from "./Icons.jsx";
 import { buildSets } from "../sets.js";
+import { translatePartName } from "../translatePartName.js";
 
 function PartRow({ part }) {
   const [copied, setCopied] = useState(false);
@@ -15,7 +16,7 @@ function PartRow({ part }) {
   }
   return (
     <div className="part-row">
-      <span className="part-name">{part.name}</span>
+      <span className="part-name">{translatePartName(part.name)}</span>
       <button className={`part-no ${copied ? "copied" : ""}`} onClick={copy} title="Parça numarasını kopyala">
         {copied ? <Icon name="check" size={14} /> : null}
         {part.part_number}

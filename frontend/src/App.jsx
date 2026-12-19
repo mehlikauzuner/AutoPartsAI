@@ -1,12 +1,14 @@
 import { useEffect, useRef, useState } from "react";
-import { checkHealth, getCategories, getCategoryParts, getRecentRegistrations, searchParts, uploadRegistration } from "./api.js";
+import { checkHealth, getCategories, getCategoryParts, getRecentRegistrations, searchParts, updateRegistration, uploadRegistration } from "./api.js";
 import { cleanVin, vinProblem } from "./vin.js";
+import CatalogHeader from "./components/CatalogHeader.jsx";
 import Icon from "./components/Icons.jsx";
 import CategoryPanel from "./components/CategoryPanel.jsx";
 import QuoteBar from "./components/QuoteBar.jsx";
 import CrossSearch from "./components/CrossSearch.jsx";
 import StatsModal from "./components/StatsModal.jsx";
 import PriceQuote from "./components/PriceQuote.jsx";
+import RegistrationReview from "./components/RegistrationReview.jsx";
 
 function loadQuote() {
   try {
@@ -17,7 +19,7 @@ function loadQuote() {
 }
 
 // Ana ekran akışı:
-// 1) Şase no yaz veya ruhsat fotoğrafı yükle  2) Araç Bosch'ta tanımlanır (gerekirse sürüm seçilir)
+// 1) Şasi no yaz veya ruhsat fotoğrafı yükle  2) Araç Bosch'ta tanımlanır (gerekirse sürüm seçilir)
 // 3) Parça butonlarından istenenler seçilir; her biri kendi kaynaklarından (Bosch, Niken, Teknorot…) veri getirir.
 
 const EMPTY_HINTS = { engine_code: "", power_kw: "", displacement_cc: "", year: "", fuel_type: "" };
@@ -56,8 +58,9 @@ export default function App() {
   const [showHints, setShowHints] = useState(false);
   const [error, setError] = useState("");
 
-  // Araç durumu: idle | reading | identifying | pick | needHints | ready | failed
+  // Araç durumu: idle | reading | review | identifying | pick | needHints | ready | failed
   const [stage, setStage] = useState("idle");
+  const [reviewSaving, setReviewSaving] = useState(false);
   const [vin, setVin] = useState("");
   const [registration, setRegistration] = useState(null);
   const [photo, setPhoto] = useState(null);
@@ -100,6 +103,7 @@ export default function App() {
 
   function reset() {
     setStage("idle");
+    setReviewSaving(false);
     setVin("");
     setInput("");
     setRegistration(null);
@@ -142,7 +146,7 @@ export default function App() {
     const value = cleanVin(input);
     const problem = vinProblem(value);
     if (problem) {
-      setError(`Şase numarası: ${problem}`);
+      setError(`Şasi numarası: ${problem}`);
       return;
     }
     setRegistration(null);
@@ -165,12 +169,46 @@ export default function App() {
       setRegistration(reg);
       setHints(h);
       setInput(reg.vin);
-      identifyVehicle(reg.vin, { h });
+      setStage("review");
     } catch (e) {
       const partial = e.data?.detail?.registration;
-      if (partial) setRegistration(partial);
+      if (partial) {
+        setRegistration(partial);
+        setHints(hintsFromRegistration(partial));
+        setInput(partial.vin || "");
+        setStage("review");
+      } else {
+        setStage("failed");
+      }
       setError(e.message);
-      setStage("failed");
+    }
+  }
+
+  async function confirmRegistration(changes) {
+    const targetVin = cleanVin(changes.vin);
+    const problem = vinProblem(targetVin);
+    if (problem) {
+      setError(`Şasi numarası: ${problem}`);
+      return;
+    }
+    if (!registration?.registration_id) {
+      setError("Ruhsat kaydı bulunamadı. Fotoğrafı yeniden yükleyin.");
+      return;
+    }
+
+    setReviewSaving(true);
+    setError("");
+    try {
+      const confirmed = await updateRegistration(registration.registration_id, { ...changes, vin: targetVin });
+      const nextHints = hintsFromRegistration(confirmed);
+      setRegistration(confirmed);
+      setHints(nextHints);
+      setInput(targetVin);
+      setReviewSaving(false);
+      identifyVehicle(targetVin, { h: nextHints });
+    } catch (e) {
+      setError(e.message);
+      setReviewSaving(false);
     }
   }
 
@@ -195,7 +233,7 @@ export default function App() {
       return;
     }
     setSelected([...selected, key]);
-    if (!panels[key]?.data) loadCategory(key);
+    if (!panels[key]?.data && !panels[key]?.loading) loadCategory(key);
   }
 
   const busy = stage === "reading" || stage === "identifying";
@@ -203,17 +241,17 @@ export default function App() {
   const hasVehicle = stage !== "idle";
 
   return (
-    <div className="shell">
+    <div className={mode === "cross" || !hasVehicle ? "shell catalog" : "shell vehicle-view"}>
       <header className="bar">
         <button className="brand" onClick={reset} title="Yeni arama">
-          <Icon name="spark" size={18} className="spark" /> AutoPartsAI
+          <Icon name="nut" size={32} /> <span>AutoParts<b>AI</b></span>
         </button>
         <nav className="modes">
           <button className={mode === "vehicle" ? "on" : ""} onClick={() => setMode("vehicle")}>
-            <Icon name="car" size={16} /> Araçla ara
+            <Icon name="car" size={16} /> Araçtan ara
           </button>
           <button className={mode === "cross" ? "on" : ""} onClick={() => setMode("cross")}>
-            <Icon name="swap" size={16} /> Parça no ile muadil
+            <Icon name="swap" size={16} /> Muadil ara
           </button>
         </nav>
         <div className="bar-right">
@@ -232,47 +270,34 @@ export default function App() {
       <main className="page">
         {apiUp === false && (
           <div className="banner">
-            API'ye ulaşılamıyor. PyCharm'da <strong>AutoPartsAI Sunucu</strong> çalışıyor mu?
+            Sunucuya bağlanılamadı. Bağlantıyı kontrol edip sayfayı yenileyin.
           </div>
         )}
 
-        {mode === "cross" && (
-          <>
-            <section className="intro">
-              <h1><span className="grad">Muadil parça</span></h1>
-              <p>Bir parça numarası yazın; TRW (ZF), Brembo ve Teknorot kataloglarındaki karşılıklarını bulalım.</p>
-            </section>
-            <CrossSearch />
-          </>
-        )}
+        {(mode === "cross" || !hasVehicle) && <CatalogHeader cross={mode === "cross"} />}
+        {mode === "cross" && <CrossSearch />}
 
         {mode === "vehicle" && <>
-        {/* 1) Araç girişi */}
-        {!hasVehicle && (
-          <section className="intro">
-            <h1><span className="grad">Hangi araç?</span></h1>
-            <p>Şase numarasını yazın ya da ruhsat fotoğrafını yükleyin; sonra istediğiniz parçaları seçin.</p>
-          </section>
-        )}
-
         {(!hasVehicle || stage === "failed") && (
           <section className="entry">
+            <label className="field-title" htmlFor="vin">Şasi numarası (VIN)<small>{cleanVin(input).length} / 17</small></label>
             <form className="vin-box" onSubmit={submitVin}>
               <Icon name="car" size={20} />
               <input
+                id="vin"
                 value={input}
                 onChange={(e) => setInput(e.target.value.toUpperCase())}
-                placeholder="Şase numarası (17 karakter)"
+                placeholder="17 karakterli şasi numarası"
                 spellCheck={false}
                 autoComplete="off"
                 maxLength={25}
                 className="mono"
               />
-              <button type="button" className={`icon-btn ${showHints ? "on" : ""}`} onClick={() => setShowHints(!showHints)} title="Motor bilgisi">
+              <button type="button" className={`icon-btn ${showHints ? "on" : ""}`} onClick={() => setShowHints(!showHints)} aria-expanded={showHints} title="Motor bilgisi">
                 <Icon name="sliders" />
               </button>
               <button type="submit" className="primary" disabled={busy || !cleanVin(input)}>
-                Aracı bul
+                <Icon name="search" size={17} /> Aracı bul
               </button>
             </form>
 
@@ -291,9 +316,9 @@ export default function App() {
                 upload(e.dataTransfer.files?.[0]);
               }}
             >
-              <Icon name="image" size={26} />
+              <Icon name="upload" size={24} />
               <strong>Ruhsat fotoğrafı yükle</strong>
-              <span>Sürükleyip bırakın veya tıklayın · JPG, PNG, HEIC</span>
+              <span>Sürükleyin veya seçin · JPG, PNG, HEIC</span>
             </button>
             <input
               ref={fileRef}
@@ -313,7 +338,7 @@ export default function App() {
                   <button key={r.registration_id} className="recent-item" onClick={() => r.vin && openRecent(r)} disabled={!r.vin}>
                     <Icon name="list" size={16} />
                     <span>{[r.brand, r.model, r.model_year].filter(Boolean).join(" ") || "Araç"}</span>
-                    <span className="mono muted">{r.vin || "şase okunamadı"}</span>
+                    <span className="mono muted">{r.vin || "şasi okunamadı"}</span>
                     {r.plate && <span className="muted">{r.plate}</span>}
                   </button>
                 ))}
@@ -322,8 +347,20 @@ export default function App() {
           </section>
         )}
 
+        {stage === "review" && registration && (
+          <RegistrationReview
+            registration={registration}
+            photo={photo}
+            error={error}
+            saving={reviewSaving}
+            onConfirm={confirmRegistration}
+            onCancel={reset}
+            onEdit={() => setError("")}
+          />
+        )}
+
         {/* 2) Araç kartı */}
-        {hasVehicle && (
+        {hasVehicle && stage !== "review" && (
           <section className="vehicle-card">
             {photo && <img src={photo} alt="Ruhsat" className="thumb" />}
             <div className="vc-body">
@@ -338,7 +375,9 @@ export default function App() {
                 <div className="chips">{splitVehicle(vehicleName).details.map((d) => <span key={d}>{d}</span>)}</div>
               )}
               {registration && (
-                <div className="kv">
+                <details className="vehicle-details">
+                  <summary>Ruhsat bilgileri <Icon name="chevron" size={16} /></summary>
+                  <div className="kv">
                   {OCR_FIELDS.map(([k, label]) =>
                     registration[k] ? (
                       <div key={k} className={registration.low_confidence_fields?.includes(k) ? "warn" : ""}>
@@ -347,7 +386,8 @@ export default function App() {
                       </div>
                     ) : null
                   )}
-                </div>
+                  </div>
+                </details>
               )}
               {stage === "reading" && <p className="shimmer">Ruhsat okunuyor…</p>}
               {stage === "identifying" && <p className="shimmer">Bosch kataloğunda araç tanımlanıyor… İlk arama 20–40 sn sürebilir.</p>}
@@ -368,17 +408,23 @@ export default function App() {
           </section>
         )}
 
-        {/* 3) Parça butonları */}
-        {hasVehicle && stage !== "failed" && (
-          <section className="categories">
-            <h3>Hangi parçalar lazım?</h3>
-            <div className="cat-grid">
+        <div className="parts-layout">
+        {hasVehicle && stage !== "failed" && stage !== "review" && (
+          <details className={selected.length ? "categories" : "categories browse"} open>
+            <summary>Hangi parçalar lazım?<small>{selected.length ? `${selected.length} seçili` : `${categories.length} kategori`}</small><Icon name="chevron" size={18} /></summary>
+            <div className="category-list">
+              {!selected.length && (
+                <div className="category-columns" aria-hidden="true">
+                  <span>Kategori</span><span>Parçalar</span><span>Kataloglar</span>
+                </div>
+              )}
               {categories.map((c) => {
                 const on = selected.includes(c.key);
                 return (
                   <button
                     key={c.key}
                     className={`cat ${on ? "on" : ""}`}
+                    aria-pressed={on}
                     disabled={stage !== "ready"}
                     onClick={() => toggleCategory(c.key)}
                   >
@@ -392,14 +438,30 @@ export default function App() {
                         <em key={s.id} className={s.planned ? "planned" : ""}>{s.name}{s.planned ? " · yakında" : ""}</em>
                       ))}
                     </span>
-                    {on && <span className="cat-check"><Icon name="check" size={16} /></span>}
+                    <span className="cat-check">{!selected.length ? <Icon name="chevron" size={17} /> : on && <Icon name="check" size={14} />}</span>
                   </button>
                 );
               })}
             </div>
-            {stage !== "ready" && <p className="muted small">Araç tanımlanınca butonlar açılır.</p>}
-          </section>
+            {stage !== "ready" && <p className="muted small">Araç tanımlanınca kategori seçebilirsiniz.</p>}
+          </details>
         )}
+
+        <div className="part-results">
+        {/* 4) Sonuçlar */}
+        {selected.map((key) => (
+          <CategoryPanel
+            key={key}
+            category={categories.find((c) => c.key === key)}
+            state={panels[key]}
+            onRetry={() => loadCategory(key)}
+            onClose={() => toggleCategory(key)}
+            quote={quote}
+            onToggleQuote={toggleQuote}
+          />
+        ))}
+        </div>
+        </div>
 
         {/* Fiyat teklifi (bayi) */}
         {stage === "ready" && (
@@ -419,18 +481,6 @@ export default function App() {
           />
         )}
 
-        {/* 4) Sonuçlar */}
-        {selected.map((key) => (
-          <CategoryPanel
-            key={key}
-            category={categories.find((c) => c.key === key)}
-            state={panels[key]}
-            onRetry={() => loadCategory(key)}
-            onClose={() => toggleCategory(key)}
-            quote={quote}
-            onToggleQuote={toggleQuote}
-          />
-        ))}
         </>}
       </main>
 
@@ -441,9 +491,6 @@ export default function App() {
       />
       {showStats && <StatsModal onClose={() => setShowStats(false)} />}
 
-      <footer className="fineprint">
-        Kaynaklar: Bosch (araç uyumu), Teknorot (ön takım), ZF/TRW ve Brembo (çapraz referans), Niken (ampul). Akademik prototip.
-      </footer>
     </div>
   );
 }
