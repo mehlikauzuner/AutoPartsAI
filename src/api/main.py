@@ -215,7 +215,7 @@ def repxpert_login():
 
 
 class QuoteRequest(BaseModel):
-    """Fiyat teklifi isteği: şase no, kategoriler ve (varsa) ruhsat bilgileri."""
+    """Fiyat teklifi isteği: şaşe no, kategoriler ve (varsa) ruhsat bilgileri."""
 
     vin: str
     categories: list[str]
@@ -343,7 +343,7 @@ def _registration_response(record: dict[str, Any]) -> dict[str, Any]:
 async def upload_registration(file: UploadFile = File(...)):
     """Ruhsat fotoğrafını okur, alanları ayrıştırır ve veritabanına kaydeder.
 
-    Şase no okunamazsa yine kaydedilir ama 422 döner; kullanıcı eksik alanları
+    Şaşe no okunamazsa yine kaydedilir ama 422 döner; kullanıcı eksik alanları
     PATCH /registrations/{id} ile düzeltebilir.
     """
     if file.content_type and not file.content_type.startswith("image/") and file.content_type != "application/octet-stream":
@@ -376,8 +376,8 @@ async def upload_registration(file: UploadFile = File(...)):
         raise HTTPException(
             status_code=422,
             detail={
-                "message": "Şase numarası okunamadı. Daha net, düz ve parlamasız bir fotoğraf deneyin "
-                           "ya da şase numarasını elle girin.",
+                "message": "Şaşe numarası okunamadı. Daha net, düz ve parlamasız bir fotoğraf deneyin "
+                           "ya da şaşe numarasını elle girin.",
                 "registration": response,
             },
         )
@@ -413,6 +413,7 @@ class RegistrationUpdate(BaseModel):
 
     vin: Optional[str] = None
     engine_number: Optional[str] = None
+    engine_code: Optional[str] = None
     plate: Optional[str] = None
     brand: Optional[str] = None
     trade_name: Optional[str] = None

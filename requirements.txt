@@ -29,11 +29,10 @@ uvicorn==0.54.0
 watchfiles==1.3.0
 websockets==17.4
 
-pytesseract==0.3.13
 Pillow==13.0.0
 playwright==1.64.0
 
-# Ruhsat OCR: RapidOCR (PaddleOCR modelleri, ONNX ile; Tesseract'tan çok daha isabetli)
+# Ruhsat OCR: RapidOCR (PaddleOCR modelleri, ONNX Runtime ile)
 rapidocr_onnxruntime>=1.2.3
 onnxruntime>=1.20
 opencv-python>=4.9

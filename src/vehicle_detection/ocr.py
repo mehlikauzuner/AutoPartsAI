@@ -5,27 +5,19 @@ Akış:
 2. Fotoğraftaki belgeyi bul ve mümkünse perspektifini düzelt.
 3. RapidOCR (PaddleOCR modelleri, ONNX) ile metin kutularını oku. Birkaç farklı
    ön işleme varyantı okunur; alanlar daha sonra bu okumalar arasında oylanır.
-4. Kuruluysa Tesseract (Türkçe) ile ek bir tam metin okuması yapılır.
-
 RapidOCR kutu konumlarını da verdiği için ayrıştırıcı etiketi (ör. "(E) ŞASE NO")
-ve yanındaki/altındaki değeri eşleştirebilir. Tesseract kurulu değilse sistem yine
-RapidOCR ile çalışır.
+ve yanındaki/altındaki değeri eşleştirebilir.
 """
 
 from __future__ import annotations
 
-import os
-import shutil
 from dataclasses import dataclass, field
 from functools import lru_cache
 from pathlib import Path
 
 import cv2
 import numpy as np
-from dotenv import load_dotenv
 from PIL import Image, ImageOps
-
-load_dotenv(Path(__file__).resolve().parents[2] / ".env")
 
 try:  # iPhone fotoğrafları (HEIC) için; kurulu değilse JPG/PNG yine okunur.
     from pillow_heif import register_heif_opener
@@ -79,15 +71,12 @@ class OcrResult:
     """Bir ruhsat görselinin tüm OCR okumaları."""
 
     passes: list[OcrPass] = field(default_factory=list)
-    tesseract_text: str = ""
     engines: list[str] = field(default_factory=list)
 
     @property
     def text(self) -> str:
         """Tüm okumaları satır düzeninde tek metin olarak döndürür."""
         parts = [boxes_to_text(p.boxes) for p in self.passes]
-        if self.tesseract_text:
-            parts.append(self.tesseract_text)
         return "\n".join(part for part in parts if part).strip()
 
 
@@ -179,7 +168,7 @@ def _variants(image: np.ndarray) -> list[tuple[str, np.ndarray]]:
 
 
 # --------------------------------------------------------------------------- #
-# OCR motorları
+# OCR motoru
 # --------------------------------------------------------------------------- #
 
 class OcrUnavailable(RuntimeError):
@@ -208,27 +197,6 @@ def _run_rapidocr(image: np.ndarray) -> list[OcrBox]:
     return boxes
 
 
-def tesseract_available() -> bool:
-    cmd = os.getenv("TESSERACT_CMD")
-    return bool((cmd and Path(cmd).exists()) or shutil.which("tesseract"))
-
-
-def _run_tesseract(image: np.ndarray) -> str:
-    if not tesseract_available():
-        return ""
-    try:
-        import pytesseract
-
-        if cmd := os.getenv("TESSERACT_CMD"):
-            pytesseract.pytesseract.tesseract_cmd = cmd
-        languages = pytesseract.get_languages(config="")
-        lang = "tur" if "tur" in languages else "eng"
-        gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
-        return pytesseract.image_to_string(gray, lang=lang, config="--psm 6")
-    except Exception:  # Tesseract opsiyonel; hatası okumayı durdurmamalı.
-        return ""
-
-
 def read_image(image: np.ndarray) -> OcrResult:
     """Hazır bir BGR görüntü dizisini okur."""
     image = _resize_for_ocr(find_document(_resize_for_ocr(image)))
@@ -238,14 +206,9 @@ def read_image(image: np.ndarray) -> OcrResult:
         height, width = image.shape[:2]
         for name, variant in _variants(image):
             result.passes.append(OcrPass(name, _run_rapidocr(variant), width, height))
-    if os.getenv("AUTOPARTS_TESSERACT", "1") != "0":
-        result.tesseract_text = _run_tesseract(image).strip()
-        if result.tesseract_text:
-            result.engines.append("tesseract")
     if not result.engines:
         raise OcrUnavailable(
-            "OCR motoru bulunamadı. `pip install -r requirements.txt` ile rapidocr_onnxruntime kurun "
-            "veya Tesseract yükleyin."
+            "RapidOCR kullanılamıyor. `pip install -r requirements.txt` ile bağımlılıkları kurun."
         )
     return result
 
