@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { getPricingStatus, getQuote } from "../api.js";
 import Icon from "./Icons.jsx";
+import { translatePartName } from "../translatePartName.js";
 import { printSection } from "../print.js";
 
 // Toptancı fiyat teklifi: seçilen kategorilerdeki parçaların tüm tanımlı toptancılardaki fiyatları.
@@ -97,7 +98,7 @@ export default function PriceQuote({ vin, categories, selected, request, vehicle
             <h2>Fiyat Teklifi</h2>
             <div>{new Date().toLocaleDateString("tr-TR")}</div>
             <div><b>Araç:</b> {vehicleTitle || state.data.vehicle || "—"}</div>
-            <div><b>Şase no:</b> <span className="mono">{vin}</span>{registration?.plate ? <> · <b>Plaka:</b> {registration.plate}</> : null}</div>
+            <div><b>Şaşe no:</b> <span className="mono">{vin}</span>{registration?.plate ? <> · <b>Plaka:</b> {registration.plate}</> : null}</div>
           </div>
 
           <table className="quote-table price-table">
@@ -149,7 +150,7 @@ export default function PriceQuote({ vin, categories, selected, request, vehicle
                             ))}
                           </select>
                           <span className="print-only">{offer.stock_code}</span>
-                          <small className="p-info">{offer.name}{offer.badges?.length ? ` · ${offer.badges.join(", ")}` : ""}{offer.unit !== "ad." ? ` · birim: ${offer.unit}` : ""}</small>
+                          <small className="p-info">{translatePartName(offer.name)}{offer.badges?.length ? ` · ${offer.badges.join(", ")}` : ""}{offer.unit !== "ad." ? ` · birim: ${offer.unit}` : ""}</small>
                         </>
                       ) : (
                         <span className="muted">Bayide bulunamadı</span>

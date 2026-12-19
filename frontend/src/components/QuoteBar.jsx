@@ -1,21 +1,24 @@
 import { useState } from "react";
 import Icon from "./Icons.jsx";
 import { printSection } from "../print.js";
+import { translatePartName } from "../translatePartName.js";
 
 // Seçilen parçalar: teklif / sipariş listesi. CSV olarak indirilebilir veya yazdırılabilir (PDF).
 function toCsv(rows, vehicle) {
   const head = ["Kategori", "Grup", "Kaynak", "Marka", "Parça adı", "Parça no", "Çapraz kaynağı", "Adet"];
   const esc = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`;
   const lines = [
-    `# Araç: ${vehicle?.name || ""} | Şase: ${vehicle?.vin || ""}`,
+    `# Araç: ${vehicle?.name || ""} | Şaşe: ${vehicle?.vin || ""}`,
     head.map(esc).join(";"),
-    ...rows.map((r) => [r.category, r.group, r.source, r.brand, r.name, r.part_number, r.cross_from, r.qty || 1].map(esc).join(";")),
+    ...rows.map((r) => [r.category, r.group, r.source, r.brand, translatePartName(r.name), r.part_number, r.cross_from, r.qty || 1].map(esc).join(";")),
   ];
   return "\ufeff" + lines.join("\n"); // Excel'de Türkçe karakterler için BOM
 }
 
 export default function QuoteBar({ items, setItems, vehicle }) {
   const [open, setOpen] = useState(false);
+  const [customerEmail, setCustomerEmail] = useState("");
+  const [emailError, setEmailError] = useState("");
   if (!items.length) return null;
 
   function download() {
@@ -25,6 +28,29 @@ export default function QuoteBar({ items, setItems, vehicle }) {
     a.download = `teklif-${vehicle?.vin || "arac"}.csv`;
     a.click();
     URL.revokeObjectURL(a.href);
+  }
+
+  function sendByEmail() {
+    const recipient = customerEmail.trim();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(recipient)) {
+      setEmailError("Geçerli bir e-posta adresi girin.");
+      return;
+    }
+    setEmailError("");
+    const subject = `Parça listesi${vehicle?.name ? ` · ${vehicle.name}` : ""}`;
+    const lines = [
+      "Merhaba,",
+      "",
+      `${vehicle?.name || "Araç"} için istenen parça listesi:`,
+      "",
+      ...items.map((item, index) =>
+        `${index + 1}. ${translatePartName(item.name)} | Marka: ${item.brand || "-"} | Parça no: ${item.part_number} | Adet: ${item.qty || 1}`
+      ),
+      "",
+      "İyi günler.",
+    ];
+    const mailtoRecipient = encodeURIComponent(recipient).replace(/%40/gi, "@");
+    window.location.href = `mailto:${mailtoRecipient}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(lines.join("\n"))}`;
   }
 
   return (
@@ -51,7 +77,7 @@ export default function QuoteBar({ items, setItems, vehicle }) {
                 {items.map((r) => (
                   <tr key={r.key}>
                     <td>
-                      {r.name}
+                      {translatePartName(r.name)}
                       <small className="muted"> · {r.category} / {r.group}{r.cross_from ? ` · ${r.cross_from} karşılığı` : ""}</small>
                     </td>
                     <td>{r.brand}</td>
@@ -73,6 +99,26 @@ export default function QuoteBar({ items, setItems, vehicle }) {
                 ))}
               </tbody>
             </table>
+            <div className="email-share no-print">
+              <div>
+                <label htmlFor="customer-email">Müşteri e-posta adresi</label>
+                <input
+                  id="customer-email"
+                  type="email"
+                  autoComplete="email"
+                  placeholder="ornek@firma.com"
+                  value={customerEmail}
+                  onChange={(event) => {
+                    setCustomerEmail(event.target.value);
+                    setEmailError("");
+                  }}
+                  onKeyDown={(event) => event.key === "Enter" && sendByEmail()}
+                />
+                {emailError && <small className="err">{emailError}</small>}
+                <small className="muted">Parça listesi posta uygulamanızda taslak olarak açılır.</small>
+              </div>
+              <button className="ghost" onClick={sendByEmail}>E-posta ile gönder</button>
+            </div>
             <div className="modal-actions no-print">
               <button className="ghost" onClick={() => setItems([])}>Listeyi temizle</button>
               <button className="ghost" onClick={download}>CSV / Excel indir</button>
