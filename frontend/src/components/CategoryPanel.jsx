@@ -1,5 +1,6 @@
 import { useState } from "react";
 import Icon from "./Icons.jsx";
+import { translatePartName } from "../translatePartName.js";
 
 // Bir parça kategorisinin (ör. Fren sistemi) tüm kaynaklardan gelen sonuçları.
 const STATUS = {
@@ -36,7 +37,7 @@ function PartRow({ part, inQuote, onToggleQuote }) {
         <Icon name={inQuote ? "check" : "plus"} size={14} />
       </button>
       <span className="p-main">
-        <span className="p-name">{part.name}</span>
+        <span className="p-name">{translatePartName(part.name)}</span>
         {(part.info || part.cross_from) && (
           <small className="p-info">
             {part.cross_from && <em className="xref">{part.cross_from} karşılığı</em>}
@@ -83,9 +84,9 @@ function SourceBlock({ source, category, quote, onToggleQuote }) {
         )}
       </div>
       {source.notice && <p className="muted small">{source.notice}</p>}
-      {source.groups?.map((group) => (
-        <div className="group" key={group.label}>
-          <h4>{group.label}</h4>
+      {source.groups?.filter((group) => !["diğer", "other"].includes(group.label.trim().toLocaleLowerCase("tr-TR"))).map((group) => (
+        <details className="group" key={group.label} open>
+          <summary>{group.label} ({group.parts.length}) <Icon name="chevron" size={16} /></summary>
           <ul className="parts">
             {group.parts.map((part, i) => {
               const key = `${source.source}|${part.part_number}`;
@@ -101,7 +102,7 @@ function SourceBlock({ source, category, quote, onToggleQuote }) {
                       group: group.label,
                       source: source.name,
                       brand: part.brand || source.name,
-                      name: part.name,
+                      name: translatePartName(part.name),
                       part_number: part.part_number,
                       cross_from: part.cross_from || "",
                       url: part.url || "",
@@ -111,7 +112,7 @@ function SourceBlock({ source, category, quote, onToggleQuote }) {
               );
             })}
           </ul>
-        </div>
+        </details>
       ))}
     </div>
   );
@@ -120,15 +121,17 @@ function SourceBlock({ source, category, quote, onToggleQuote }) {
 export default function CategoryPanel({ category, state, onRetry, onClose, quote, onToggleQuote }) {
   if (!category) return null;
   return (
-    <section className="panel">
-      <div className="panel-head">
-        <span className="cat-icon"><Icon name={category.icon} size={22} /></span>
-        <div>
-          <h3>{category.title}</h3>
-          <small className="muted">{category.subtitle}</small>
-        </div>
-        <button className="icon-btn close" onClick={onClose} title="Kapat"><Icon name="x" size={18} /></button>
-      </div>
+    <section className="result-section">
+      <button className="icon-btn remove-category" onClick={onClose} title={category.title + " seçimini kaldır"}>
+        <Icon name="x" size={18} />
+      </button>
+      <details open>
+        <summary>
+          <Icon name={category.icon} size={21} />
+          {category.title}
+          <Icon name="chevron" size={18} />
+        </summary>
+        <div className="result-body">
       {(!state || state.loading) && (
         <p className="shimmer">Kaynaklar taranıyor: {category.sources.map((s) => s.name).join(", ")}…</p>
       )}
@@ -140,6 +143,8 @@ export default function CategoryPanel({ category, state, onRetry, onClose, quote
       {state?.data?.sources.map((source) => (
         <SourceBlock key={source.source} source={source} category={category} quote={quote} onToggleQuote={onToggleQuote} />
       ))}
+        </div>
+      </details>
     </section>
   );
 }

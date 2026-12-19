@@ -2,6 +2,7 @@ import { useState } from "react";
 import { crossReference } from "../api.js";
 import Icon from "./Icons.jsx";
 import { CopyButton } from "./CategoryPanel.jsx";
+import { translatePartName } from "../translatePartName.js";
 
 // Parça numarasıyla çapraz referans: Bosch / OEM / rakip numarasından TRW, Brembo, Teknorot karşılıkları.
 export default function CrossSearch() {
@@ -21,16 +22,18 @@ export default function CrossSearch() {
 
   return (
     <section className="cross">
+      <label className="field-title" htmlFor="part-code">Parça numarası</label>
       <form className="vin-box" onSubmit={run}>
         <Icon name="swap" size={20} />
         <input
+          id="part-code"
           value={code}
           onChange={(e) => setCode(e.target.value.toUpperCase())}
-          placeholder="Parça no: Bosch, OEM veya başka marka (ör. 0 986 424 042)"
+          placeholder="Örn. 0 986 424 042"
           spellCheck={false}
           className="mono"
         />
-        <button className="primary" disabled={!code.trim() || state?.loading}>Muadil bul</button>
+        <button className="primary" disabled={code.trim().length < 3 || state?.loading}><Icon name="search" size={17} /> Muadil bul</button>
       </form>
       {state?.loading && <p className="shimmer">TRW, Brembo ve Teknorot katalogları taranıyor…</p>}
       {state?.error && <p className="err">{state.error}</p>}
@@ -52,7 +55,7 @@ export default function CrossSearch() {
                 {s.items.map((item) => (
                   <li key={item.code} className="no-pick">
                     <span className="p-main">
-                      <span className="p-name">{item.brand} · {item.name}</span>
+                      <span className="p-name">{item.brand} · {translatePartName(item.name)}</span>
                       {item.specs?.length > 0 && <small className="p-info">{item.specs.join(" · ")}</small>}
                     </span>
                     <a className="p-no mono" href={item.url} target="_blank" rel="noreferrer">{item.code}</a>

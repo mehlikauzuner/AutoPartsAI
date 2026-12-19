@@ -84,7 +84,7 @@
   <script>
     // Ruhsat okumasını okunur metne çevirir; düşük güvenli alanlara (?) ekler.
     function describeRegistration(r) {
-      const order = [["vin", "Şase no"], ["engine_number", "Motor no"], ["plate", "Plaka"], ["brand", "Marka"],
+      const order = [["vin", "Şaşe no"], ["engine_number", "Motor no"], ["plate", "Plaka"], ["brand", "Marka"],
         ["model", "Model"], ["model_year", "Model yılı"], ["fuel_type", "Yakıt"], ["displacement_cc", "Silindir hacmi (cm³)"],
         ["power_kw", "Motor gücü (kW)"], ["color", "Renk"], ["first_registration_date", "İlk tescil"]];
       const low = new Set(r.low_confidence_fields || []);
@@ -231,7 +231,7 @@
           const detail = data && data.detail;
           const partial = detail && detail.registration;
           let text = (detail && detail.message) || (typeof detail === "string" ? detail : "Bazı bilgiler okunamadı. Daha net ve düz bir fotoğraf deneyebilir misin?");
-          if (partial) text += "\n\n" + describeRegistration(partial) + "\nŞase numarasını aşağıdaki kutuya elle yazıp arayabilirsin.";
+          if (partial) text += "\n\n" + describeRegistration(partial) + "\nŞaşe numarasını aşağıdaki kutuya elle yazıp arayabilirsin.";
           addMessage(text);
         } else {
           activeVin = data.vin;

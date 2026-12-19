@@ -30,6 +30,22 @@ export async function uploadRegistration(file) {
   return data;
 }
 
+/** Ruhsat kontrol ekranında düzeltilen alanları kaydeder ve kaydı onaylar. */
+export async function updateRegistration(id, changes) {
+  const res = await fetch(`/registrations/${id}`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(changes),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    const error = new Error(errorMessage(data, "Ruhsat düzeltmeleri kaydedilemedi."));
+    error.data = data;
+    throw error;
+  }
+  return data;
+}
+
 /** Arayüzdeki parça butonları (Ön takım, Filtre seti…) ve kaynakları. */
 export async function getCategories() {
   const res = await fetch("/parts/categories");

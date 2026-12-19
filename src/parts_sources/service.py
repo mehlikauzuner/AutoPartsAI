@@ -55,7 +55,8 @@ def fetch_category(
         raise CategoryNotFound(key)
 
     vehicle = VehicleContext(vin=vin, hints=hints or {}, brand=brand, model=model, year=year, type_code=type_code)
-    if {"bosch", "niken", "trw", "brembo"} & set(category.sources) or not brand:
+    needs_rizline_fitment = "rizline" in category.sources and (not brand or not model or not year)
+    if {"bosch", "niken", "trw", "brembo"} & set(category.sources) or not brand or needs_rizline_fitment:
         try:
             result = search_parts(vin, vehicle_hint=hints or None)
         except (CatalogUnavailable, CatalogNoFitment) as error:

@@ -159,16 +159,35 @@ def get_registration(record_id: int, *, include_text: bool = False) -> Optional[
 
 
 def list_registrations(limit: int = 50, vin: Optional[str] = None) -> list[dict[str, Any]]:
+    """Return the newest registration for each vehicle, while retaining every DB record."""
     query = "SELECT * FROM registrations"
     params: list[Any] = []
     if vin:
         query += " WHERE vin = ?"
         params.append(vin.upper())
-    query += " ORDER BY id DESC LIMIT ?"
-    params.append(limit)
+    query += " ORDER BY id DESC"
     with _connect() as connection:
         rows = connection.execute(query, params).fetchall()
-    return [_row_to_dict(row) for row in rows]
+
+    records: list[dict[str, Any]] = []
+    seen: set[tuple[str, str]] = set()
+    for row in rows:
+        record = _row_to_dict(row)
+        if record.get("vin"):
+            identity = ("vin", re.sub(r"[^A-Z0-9]", "", record["vin"].upper()))
+        elif record.get("plate"):
+            identity = ("plate", re.sub(r"[^A-Z0-9]", "", record["plate"].upper()))
+        elif record.get("image_sha256"):
+            identity = ("image", record["image_sha256"])
+        else:
+            identity = ("record", str(record["id"]))
+        if identity in seen:
+            continue
+        seen.add(identity)
+        records.append(record)
+        if len(records) >= limit:
+            break
+    return records
 
 
 def update_registration(record_id: int, changes: dict[str, Any], *, confirm: bool = True) -> Optional[dict[str, Any]]:

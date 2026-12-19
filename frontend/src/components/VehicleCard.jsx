@@ -1,5 +1,5 @@
 const LABELS = {
-  vin: "Şasi no",
+  vin: "Şaşe no",
   brand: "Marka",
   model: "Model",
   year: "Model yılı",

@@ -112,6 +112,13 @@ CATEGORIES: tuple[Category, ...] = (
         sources=("bosch",),
         bosch_category=_re(r"akü|aku"),
     ),
+    Category(
+        key="oto-paspas",
+        title="Oto paspas ve bagaj havuzu",
+        subtitle="Araca özel paspaslar ve bagaj havuzları",
+        icon="car",
+        sources=("rizline",),
+    ),
 )
 
 

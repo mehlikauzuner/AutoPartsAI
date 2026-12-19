@@ -36,7 +36,7 @@ from src.vehicle_detection.wmi import WMI_BRANDS, brand_from_vin
 # --------------------------------------------------------------------------- #
 
 FIELD_LABELS_TR = {
-    "vin": "Şase no (VIN)",
+    "vin": "Şaşe no (VIN)",
     "engine_number": "Motor no",
     "plate": "Plaka",
     "brand": "Marka",
@@ -289,6 +289,26 @@ def _vehicle_class(text: str) -> tuple[str, float] | None:
     return (match.group(1), 0.85) if match else None
 
 
+def _engine_code_from_number(engine_number: str) -> str | None:
+    """Derive a leading engine family code when the number has a clear serial tail.
+
+    Some manufacturers include digits inside the engine code (for example,
+    ``F1AE``), so requiring an all-letter prefix drops valid codes. Only derive
+    a code when the remaining engine number is a long numeric serial and the
+    prefix contains at least two letters; otherwise leave it for manual review.
+    """
+    value = compact(engine_number)
+    for end in range(3, min(6, len(value) - 4) + 1):
+        prefix, serial = value[:end], value[end:]
+        if not serial[0].isdigit() or sum(char.isalpha() for char in prefix) < 2:
+            continue
+        # OCR may confuse a small number of serial digits with O/D/I/S/B, etc.
+        normalized_serial = serial.translate(_TAIL_TO_DIGIT)
+        if len(normalized_serial) >= 5 and normalized_serial.isdigit():
+            return prefix
+    return None
+
+
 # (değer, OCR'nin baş harfi kaçırsa da yakalanacak çekirdek)
 _BODY_WORDS = [("Otomobil", "TOMOBIL"), ("Kamyonet", "AMYONET"), ("Kamyon", "AMYON"),
                ("Minibüs", "INIBUS"), ("Midibüs", "IDIBUS"), ("Otobüs", "TOBUS"),
@@ -474,12 +494,8 @@ def parse_registration(ocr: OcrResult) -> RegistrationData:
             pooled[field].extend(items)
         for field, items in _global_candidates("\n".join(b.text for b in ocr_pass.boxes), ocr_pass.boxes).items():
             pooled[field].extend(items)
-    if ocr.tesseract_text:
-        for field, items in _global_candidates(ocr.tesseract_text, []).items():
-            pooled[field].extend((value, score * 0.6, "tesseract") for value, score, _ in items)
-
     data = RegistrationData(ocr_engines=list(ocr.engines))
-    pass_count = max(1, len(ocr.passes) + (1 if ocr.tesseract_text else 0))
+    pass_count = max(1, len(ocr.passes))
     for field, items in pooled.items():
         if not items:
             continue
@@ -508,7 +524,11 @@ def parse_registration(ocr: OcrResult) -> RegistrationData:
         data.field_source["brand"] = "vin-üretici-kodu"
     if data.vin:
         data.vin_check_digit_valid = has_valid_check_digit(data.vin)
-    if data.engine_number and (code := re.match(r"^([A-Z]{3,4})\d{4,}$", data.engine_number)):
-        data.engine_code = code.group(1)
+    if data.engine_number and (code := _engine_code_from_number(data.engine_number)):
+        data.engine_code = code
+        data.field_confidence["engine_code"] = round(
+            data.field_confidence.get("engine_number", 0.5) * 0.85, 2
+        )
+        data.field_source["engine_code"] = "motor-numarasından-türetildi"
     data.refresh_missing()
     return data
