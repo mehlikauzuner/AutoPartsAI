@@ -22,6 +22,7 @@ BOSCH_CATALOG_URL = "https://www.boschaftermarket.com/tr/tr/urunler/-/Auto_parts
 DEFAULT_CACHE_DB = PROJECT_ROOT / "data" / "autoparts_cache.sqlite3"
 PART_NUMBER_PATTERN = re.compile(r"(?<![A-Z0-9])(?:[A-Z]?\d{1,4})(?:\s+[A-Z0-9]{2,4}){2,}(?![A-Z0-9])", re.IGNORECASE)
 CATEGORY_COUNT_PATTERN = re.compile(r"\((\d+)\)")
+UNREADABLE_PART_NAME = "Ürün adı katalogda okunamadı"
 
 
 class CatalogUnavailable(RuntimeError):
@@ -91,6 +92,10 @@ def _get_cached_result(vin: str) -> dict[str, Any] | None:
     result["vin"] = vin
     result["cached_at"] = row[1]
     result["cache_hit"] = True
+    result = _remove_unidentified_parts(result)
+    # Eski önbellekte yalnızca adı okunamayan ürünler varsa onları sunma.
+    if result.get("status") == "ok" and not result.get("parts"):
+        return None
     return result
 
 
@@ -207,8 +212,27 @@ def _clean_part_name(value: str) -> str:
     # Kısa/kırpılmış katalog etiketlerini gerçek ürün adı gibi göstermeyin.
     name = re.sub(r"\s+", " ", value).strip(" .:-")
     if len(name) < 3 or not re.search(r"[A-Za-zÇĞİÖŞÜçğıöşü]{3}", name):
-        return "Ürün adı katalogda okunamadı"
+        return UNREADABLE_PART_NAME
     return name
+
+
+def _remove_unidentified_parts(result: dict[str, Any]) -> dict[str, Any]:
+    """Do not return a part number if its product name is only a placeholder."""
+    if result.get("status") != "ok":
+        return result
+    categories = []
+    for category in result.get("categories", []):
+        parts = [
+            part for part in category.get("parts", [])
+            if _clean_part_name(str(part.get("name") or "")) != UNREADABLE_PART_NAME
+            and _norm(str(part.get("name") or "")) != _norm("Bosch yedek parçası")
+        ]
+        if parts:
+            categories.append({**category, "parts": parts})
+    cleaned = dict(result)
+    cleaned["categories"] = categories
+    cleaned["parts"] = [part for category in categories for part in category["parts"]]
+    return cleaned
 
 
 def _extract_parts(page: Any) -> list[dict[str, Any]]:
@@ -236,8 +260,10 @@ def _extract_parts(page: Any) -> list[dict[str, Any]]:
             part_number = " ".join(match.group(0).split())
             part_name = next((line[:match.start()].strip(" ·|-") for line in row_lines if line == code_line), "")
             if not part_name:
-                part_name = next((line for line in row_lines if not PART_NUMBER_PATTERN.search(line) and not line.startswith(("Ürünü", "Ürün Detayları", "Bilgi"))), "Bosch yedek parçası")
+                part_name = next((line for line in row_lines if not PART_NUMBER_PATTERN.search(line) and not line.startswith(("Ürünü", "Ürün Detayları", "Bilgi"))), "")
             part_name = _clean_part_name(part_name)
+            if part_name == UNREADABLE_PART_NAME:
+                continue
             key = (category.casefold(), part_number.casefold())
             if key in seen:
                 continue

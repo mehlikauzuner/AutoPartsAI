@@ -16,6 +16,11 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field
 from typing import Any, Callable
+from html import unescape
+from urllib.parse import urljoin
+from concurrent.futures import ThreadPoolExecutor
+
+import httpx
 
 from src.parts_sources.categories import Category
 
@@ -70,16 +75,18 @@ class BoschSource(PartSource):
                            url=result.get("catalog_url"))
 
         groups = [{"label": slot.label, "parts": []} for slot in category.slots]
-        other: list[dict[str, Any]] = []
         for part in parts:
             item = {"name": part["name"], "part_number": part["part_number"], "brand": "Bosch"}
             index = next((i for i, slot in enumerate(category.slots) if slot.pattern.search(part["name"])), None)
-            (groups[index]["parts"] if index is not None else other).append(item)
+            if index is not None:
+                groups[index]["parts"].append(item)
         groups = [group for group in groups if group["parts"]]
-        if other:
-            groups.append({"label": "Diğer" if groups else category.title, "parts": other})
+        if not groups:
+            return _result(self, "empty", notice="Bu kategoride tanımlı parça gruplarıyla eşleşen ürün yok.",
+                           url=result.get("catalog_url"))
+        visible_count = sum(len(group["parts"]) for group in groups)
         return _result(self, "ok", groups=groups, url=result.get("catalog_url"),
-                       count=len(parts), cache_hit=bool(result.get("cache_hit")))
+                       count=visible_count, cache_hit=bool(result.get("cache_hit")))
 
 
 class NikenSource(PartSource):
@@ -177,9 +184,12 @@ class TeknorotSource(PartSource):
 
         groups: dict[str, list[dict[str, Any]]] = {}
         for product in data["products"]:
+            product_group = (product.get("group") or "").strip()
+            if not product_group or product_group.casefold() in {"diğer", "other"}:
+                continue
             info = [x for x in (product.get("position"), product.get("qty_per_vehicle") and
                                 f"araç başına {product['qty_per_vehicle']} adet", product.get("notes")) if x]
-            groups.setdefault(product["group"] or "Diğer", []).append({
+            groups.setdefault(product_group, []).append({
                 "name": product.get("description") or product["group"],
                 "part_number": product["id"],
                 "brand": "Teknorot",
@@ -188,12 +198,15 @@ class TeknorotSource(PartSource):
                 "oem": product.get("oem", [])[:6],
                 "cross": product.get("cross_codes", [])[:8],
             })
+        if not groups:
+            return _result(self, "empty", notice="Tanımlı parça gruplarında eşleşen ürün yok.")
         label = f"{data.get('model', '')} · {', '.join(y for y in data.get('years', []) if y)}".strip(" ·")
         notice = None
         if vehicle.type_code and not data.get("body_code_matched"):
             notice = f"Ruhsattaki tip ({vehicle.type_code}) Teknorot şasi kodlarıyla eşleşmedi; yıl aralığına göre listelendi."
+        visible_count = sum(len(products) for products in groups.values())
         return _result(self, "ok", groups=[{"label": g, "parts": p} for g, p in groups.items()],
-                       count=len(data["products"]), cache_hit=bool(data.get("cache_hit")),
+                       count=visible_count, cache_hit=bool(data.get("cache_hit")),
                        subtitle=label, notice=notice)
 
 
@@ -313,6 +326,148 @@ class OemCrossSource(PartSource):
                        subtitle="Teknorot OEM numaralarından marka karşılıkları", notice=notice)
 
 
+class RizlineSource(PartSource):
+    """Rizline'a araç marka/model/yılıyla sorup uyumlu paspas ve bagaj havuzu ürünlerini listeler."""
+
+    id = "rizline"
+    name = "Rizline"
+    base_url = "https://www.rizline.com/"
+
+    @staticmethod
+    def _plain_text(html: str) -> str:
+        return re.sub(r"\s+", " ", unescape(re.sub(r"<[^>]+>", " ", html)))
+
+    @staticmethod
+    def _normal(value: str) -> str:
+        value = value.casefold().translate(str.maketrans({"ı": "i", "ş": "s", "ğ": "g", "ü": "u", "ö": "o", "ç": "c"}))
+        return re.sub(r"[^a-z0-9]+", " ", value).strip()
+
+    def _search(self, brand: str, model: str, year: int | None) -> tuple[list[dict[str, Any]], str]:
+        query = " ".join(str(x) for x in (brand, model, year) if x)
+        response = httpx.get(
+            urljoin(self.base_url, "index.php"),
+            params={"p": "search", "search": query},
+            headers={"User-Agent": "Mozilla/5.0 (compatible; AutoPartsAI/1.0)"},
+            timeout=18,
+            follow_redirects=True,
+        )
+        response.raise_for_status()
+        match = re.search(r'dataLayer\.push\((\{"event":"view_item_list".*?\})\);', response.text, re.DOTALL)
+        if not match:
+            return [], str(response.url)
+        import json
+
+        payload = json.loads(match.group(1))
+        products = payload.get("ecommerce", {}).get("items", [])
+        links = payload.get("ps_item_links", [])
+        return [
+            {**item, "url": urljoin(self.base_url, links[index])}
+            for index, item in enumerate(products)
+            if index < len(links)
+        ], str(response.url)
+
+    def _product_details(self, product: dict[str, Any]) -> dict[str, Any]:
+        response = httpx.get(
+            product["url"],
+            headers={"User-Agent": "Mozilla/5.0 (compatible; AutoPartsAI/1.0)"},
+            timeout=15,
+            follow_redirects=True,
+        )
+        response.raise_for_status()
+        text = self._plain_text(response.text)
+        stock = re.search(r"Stok Kodu\s*:\s*([A-Z0-9-]+)", text, re.IGNORECASE)
+        years = re.search(r"Uyumlu Yıllar\s*:\s*(.*?)\s+(?:Açıklama|Taksit Seçenekleri|Yorumlar)\b", text, re.IGNORECASE)
+        compatible_years = [int(value) for value in re.findall(r"(?:19|20)\d{2}", years.group(1))] if years else []
+        return {"part_number": stock.group(1) if stock else str(product.get("item_id", "")),
+                "compatible_years": compatible_years}
+
+    def fetch(self, vehicle: VehicleContext, category: Category) -> dict[str, Any]:
+        brand = vehicle.brand or _bosch_brand_name(vehicle.vehicle_name)
+        model = vehicle.model or _bosch_model_name(vehicle.vehicle_name)
+        year = vehicle.year or _year_from(vehicle.vehicle_name)
+        if not brand or not model:
+            return _result(self, "error", notice="Rizline araması için araç marka ve modeli gerekli.")
+        query = " ".join(str(x) for x in (brand, model, year) if x)
+        from src.parts_lookup.source_cache import cache_get, cache_set
+
+        cached = cache_get(self.id, query)
+        if cached:
+            return {**cached, "cache_hit": True}
+        try:
+            products, search_url = self._search(brand, model, year)
+        except Exception as error:
+            return _result(self, "error", notice=f"Rizline'a ulaşılamadı: {error}")
+
+        normalized_vehicle = self._normal(f"{brand} {model}")
+        vehicle_tokens = normalized_vehicle.split()
+        candidates = []
+        for product in products:
+            name = str(product.get("item_name", "")).strip()
+            normalized_name = self._normal(name)
+            # Arama sonuçlarında benzer araçlar çıkabilir; araç adı ürün başlığında yer almalı.
+            if not name or not all(token in normalized_name for token in vehicle_tokens):
+                continue
+            if re.search(r"paspas", normalized_name):
+                group = "Oto paspas"
+            elif "bagaj havuzu" in normalized_name:
+                group = "Bagaj havuzu"
+            else:
+                continue
+            candidates.append((product, group))
+
+        if not candidates:
+            result = _result(self, "empty", notice=f"Rizline'da {query} için uyumlu paspas veya bagaj havuzu bulunamadı.",
+                             url=search_url)
+            cache_set(self.id, query, result, ttl_days=0.25)
+            return result
+
+        candidates = candidates[:12]
+        def details_or_fallback(product: dict[str, Any]) -> dict[str, Any]:
+            try:
+                return self._product_details(product)
+            except Exception:
+                return {"part_number": str(product.get("item_id", "")), "compatible_years": []}
+
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            details = list(pool.map(details_or_fallback, (product for product, _ in candidates)))
+
+        groups: dict[str, list[dict[str, Any]]] = {}
+        seen: set[str] = set()
+        for (product, group), detail in zip(candidates, details):
+            product_years = detail.get("compatible_years", [])
+            if year and product_years and year not in product_years:
+                continue
+            key = detail["part_number"] or str(product.get("item_id", ""))
+            if not key or key in seen:
+                continue
+            seen.add(key)
+            price = product.get("price")
+            info = []
+            if price:
+                info.append(f"{price:,.2f} ₺".replace(",", "X").replace(".", ",").replace("X", "."))
+            if product_years:
+                info.append(f"Uyumlu yıllar: {min(product_years)}–{max(product_years)}")
+            groups.setdefault(group, []).append({
+                "name": str(product.get("item_name", "")).strip(),
+                "part_number": key,
+                "brand": "Rizline",
+                "url": product["url"],
+                "info": " · ".join(info),
+            })
+
+        groups = {label: parts for label, parts in groups.items() if parts}
+        count = sum(len(parts) for parts in groups.values())
+        if not count:
+            result = _result(self, "empty", notice=f"Rizline'da {query} için belirtilen yıla uyumlu ürün bulunamadı.",
+                             url=search_url)
+            cache_set(self.id, query, result, ttl_days=0.25)
+            return result
+        result = _result(self, "ok", groups=[{"label": label, "parts": parts} for label, parts in groups.items()],
+                         count=count, subtitle=query, url=search_url)
+        cache_set(self.id, query, result, ttl_days=0.25)
+        return result
+
+
 SOURCES: dict[str, PartSource] = {
     "bosch": BoschSource(),
     "niken": NikenSource(),
@@ -321,4 +476,5 @@ SOURCES: dict[str, PartSource] = {
     "brembo": CrossRefSource("brembo", "Brembo"),
     # REPXPERT otomatik (sunucudan) erişimi engelliyor; resmî erişim izni alınana kadar "yakında".
     "repxpert": PlannedSource("repxpert", "REPXPERT (OEM → marka)", "https://www.repxpert.com.tr/tr"),
+    "rizline": RizlineSource(),
 }
