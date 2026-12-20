@@ -157,6 +157,11 @@ def _bosch_brand_name(vehicle_name: str | None) -> str | None:
     return parse_bosch_vehicle(vehicle_name).get("brand") or None
 
 
+def _year_from(name: str | None) -> int | None:
+    match = re.search(r"(19|20)\d{2}", name or "")
+    return int(match.group(0)) if match else None
+
+
 class TeknorotSource(PartSource):
     """Teknorot ön takım kataloğu: rotbaşı, rot mili, rotil, salıncak… OEM ve çapraz kodlarıyla."""
 
@@ -464,7 +469,7 @@ class RizlineSource(PartSource):
             return result
         result = _result(self, "ok", groups=[{"label": label, "parts": parts} for label, parts in groups.items()],
                          count=count, subtitle=query, url=search_url)
-        cache_set(self.id, query, result, ttl_days=0.25)
+        cache_set(self.id, query, result, ttl_days=7)
         return result
 
 

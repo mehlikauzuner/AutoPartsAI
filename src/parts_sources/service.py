@@ -2,12 +2,11 @@
 
 from __future__ import annotations
 
-import re
 from typing import Any
 
 from src.parts_lookup.catalog import CatalogNoFitment, CatalogUnavailable, search_parts
 from src.parts_sources.categories import CATEGORIES, get_category
-from src.parts_sources.sources import SOURCES, PlannedSource, VehicleContext
+from src.parts_sources.sources import SOURCES, PlannedSource, VehicleContext, _year_from
 
 
 class CategoryNotFound(KeyError):
@@ -34,11 +33,6 @@ def list_categories() -> list[dict[str, Any]]:
         }
         for c in CATEGORIES
     ]
-
-
-def _year_from(name: str | None) -> int | None:
-    match = re.search(r"(19|20)\d{2}", name or "")
-    return int(match.group(0)) if match else None
 
 
 def fetch_category(
