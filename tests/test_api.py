@@ -48,7 +48,7 @@ def test_chat_page():
 
 def test_parts_search_passes_registration_hints(monkeypatch):
     # Ruhsattan gelen motor kodu ve kW, Bosch sürüm seçimine ipucu olarak iletilir.
-    import src.api.main as main_module
+    import src.api.routers.parts as parts_router
 
     captured = {}
 
@@ -56,7 +56,7 @@ def test_parts_search_passes_registration_hints(monkeypatch):
         captured.update(vin=vin, hint=vehicle_hint)
         return {"status": "ok", "vin": vin, "categories": [], "parts": [], "auto_selected": True}
 
-    monkeypatch.setattr(main_module, "search_parts", fake_search)
+    monkeypatch.setattr(parts_router, "search_parts", fake_search)
     response = client.get(
         "/parts/search",
         params={"vin": "WVWZZZ3CZFE504355", "engine_code": "dcx", "power_kw": 88, "fuel_type": "Dizel"},

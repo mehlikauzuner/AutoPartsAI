@@ -5,7 +5,8 @@ import io
 import pytest
 from fastapi.testclient import TestClient
 
-import src.api.main as main_module
+from src.api.main import app
+import src.api.routers.registrations as registrations_router
 from src.vehicle_detection.ocr import OcrBox, OcrPass, OcrResult
 
 
@@ -13,7 +14,7 @@ from src.vehicle_detection.ocr import OcrBox, OcrPass, OcrResult
 def client(tmp_path, monkeypatch):
     monkeypatch.setenv("AUTOPARTS_DB", str(tmp_path / "test.sqlite3"))
     monkeypatch.setenv("AUTOPARTS_REGISTRATION_DIR", str(tmp_path / "images"))
-    return TestClient(main_module.app)
+    return TestClient(app)
 
 
 def _fake_ocr(boxes):
@@ -30,7 +31,7 @@ def _upload(client):
 
 
 def test_upload_saves_and_returns_fields(client, monkeypatch, tmp_path):
-    monkeypatch.setattr(main_module, "read_registration", _fake_ocr([
+    monkeypatch.setattr(registrations_router, "read_registration", _fake_ocr([
         OcrBox("(E) ŞASE NO", 10, 100, 120, 120, 0.9),
         OcrBox("WVWZZZ1KZAW000002", 150, 100, 400, 120, 0.95),
         OcrBox("(P.5) MOTOR NO", 10, 60, 150, 80, 0.9),
@@ -51,7 +52,7 @@ def test_upload_saves_and_returns_fields(client, monkeypatch, tmp_path):
 
 
 def test_upload_without_vin_is_saved_and_can_be_corrected(client, monkeypatch):
-    monkeypatch.setattr(main_module, "read_registration", _fake_ocr([OcrBox("(R) RENGİ BEYAZ", 10, 10, 200, 30, 0.9)]))
+    monkeypatch.setattr(registrations_router, "read_registration", _fake_ocr([OcrBox("(R) RENGİ BEYAZ", 10, 10, 200, 30, 0.9)]))
     response = _upload(client)
     assert response.status_code == 422
     record_id = response.json()["detail"]["registration"]["registration_id"]
@@ -64,7 +65,7 @@ def test_upload_without_vin_is_saved_and_can_be_corrected(client, monkeypatch):
 
 
 def test_patch_rejects_invalid_vin(client, monkeypatch):
-    monkeypatch.setattr(main_module, "read_registration", _fake_ocr([]))
+    monkeypatch.setattr(registrations_router, "read_registration", _fake_ocr([]))
     record_id = _upload(client).json()["detail"]["registration"]["registration_id"]
     assert client.patch(f"/registrations/{record_id}", json={"vin": "KISA"}).status_code == 422
 
@@ -75,7 +76,7 @@ def test_data_folder_endpoint_rejects_paths_outside_data(client):
 
 
 def test_ocr_accuracy_report_uses_confirmed_corrections(client, monkeypatch):
-    monkeypatch.setattr(main_module, "read_registration", _fake_ocr([
+    monkeypatch.setattr(registrations_router, "read_registration", _fake_ocr([
         OcrBox("(E) ŞASE NO", 10, 100, 120, 120, 0.9),
         OcrBox("WVWZZZ1KZAW000002", 150, 100, 400, 120, 0.95),
         OcrBox("(P.5) MOTOR NO", 10, 60, 150, 80, 0.9),
@@ -96,7 +97,7 @@ def test_ocr_accuracy_report_uses_confirmed_corrections(client, monkeypatch):
 
 def test_evaluate_rereads_saved_images(client, monkeypatch):
     boxes = [OcrBox("(E) ŞASE NO", 10, 100, 120, 120, 0.9), OcrBox("WVWZZZ1KZAW000002", 150, 100, 400, 120, 0.95)]
-    monkeypatch.setattr(main_module, "read_registration", _fake_ocr(boxes))
+    monkeypatch.setattr(registrations_router, "read_registration", _fake_ocr(boxes))
     record_id = _upload(client).json()["registration_id"]
     client.patch(f"/registrations/{record_id}", json={"model_year": 2010})
 
