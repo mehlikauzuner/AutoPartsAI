@@ -4,7 +4,7 @@ from fastapi import FastAPI
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
-from src.api.routers import parts, pricing, registrations, vehicles
+from src.api.routers import parts, pricing, registrations, vehicles, warehouse
 
 app = FastAPI(
     title="AutoPartsAI API",
@@ -38,6 +38,7 @@ app.include_router(vehicles.router)
 app.include_router(parts.router)
 app.include_router(pricing.router)
 app.include_router(registrations.router)
+app.include_router(warehouse.router)
 
 # React arayüzünün derlenmiş hâli (frontend/dist) varsa aynı sunucudan /app adresinde yayınla;
 # böylece ayrıca `npm run dev` çalıştırmak gerekmez.
