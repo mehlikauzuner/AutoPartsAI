@@ -15,6 +15,7 @@ export default defineConfig({
       "/bulbs": API,
       "/registrations": API,
       "/pricing": API,
+      "/warehouse": API,
     },
   },
 });

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { checkHealth, getCategories, getCategoryParts, getRecentRegistrations, searchParts, updateRegistration, uploadRegistration } from "./api.js";
 import { cleanVin, vinProblem } from "./vin.js";
 import CatalogHeader from "./components/CatalogHeader.jsx";
@@ -9,6 +9,7 @@ import CrossSearch from "./components/CrossSearch.jsx";
 import StatsModal from "./components/StatsModal.jsx";
 import PriceQuote from "./components/PriceQuote.jsx";
 import RegistrationReview from "./components/RegistrationReview.jsx";
+const Warehouse = lazy(() => import("./components/Warehouse.jsx")); // 3D (Three.js) yalnızca depo açılınca yüklenir
 
 function loadQuote() {
   try {
@@ -68,7 +69,7 @@ export default function App() {
   const [selected, setSelected] = useState([]);    // seçilen kategori anahtarları (seçim sırasıyla)
   const [panels, setPanels] = useState({});        // key -> { loading, error, data }
   const [dragging, setDragging] = useState(false);
-  const [mode, setMode] = useState("vehicle"); // vehicle | cross
+  const [mode, setMode] = useState("vehicle"); // vehicle | cross | depot
   const [quote, setQuote] = useState(loadQuote);
   const [recent, setRecent] = useState([]);
   const [showStats, setShowStats] = useState(false);
@@ -241,7 +242,7 @@ export default function App() {
   const hasVehicle = stage !== "idle";
 
   return (
-    <div className={mode === "cross" || !hasVehicle ? "shell catalog" : "shell vehicle-view"}>
+    <div className={mode === "depot" ? "shell depot-view" : mode === "cross" || !hasVehicle ? "shell catalog" : "shell vehicle-view"}>
       <header className="bar">
         <button className="brand" onClick={reset} title="Yeni arama">
           <Icon name="nut" size={32} /> <span>AutoParts<b>AI</b></span>
@@ -252,6 +253,9 @@ export default function App() {
           </button>
           <button className={mode === "cross" ? "on" : ""} onClick={() => setMode("cross")}>
             <Icon name="swap" size={16} /> Muadil ara
+          </button>
+          <button className={mode === "depot" ? "on" : ""} onClick={() => setMode("depot")}>
+            <Icon name="box" size={16} /> Depo
           </button>
         </nav>
         <div className="bar-right">
@@ -274,8 +278,9 @@ export default function App() {
           </div>
         )}
 
-        {(mode === "cross" || !hasVehicle) && <CatalogHeader cross={mode === "cross"} />}
+        {mode !== "depot" && (mode === "cross" || !hasVehicle) && <CatalogHeader cross={mode === "cross"} />}
         {mode === "cross" && <CrossSearch />}
+        {mode === "depot" && <Suspense fallback={<p className="shimmer">Depo yükleniyor…</p>}><Warehouse /></Suspense>}
 
         {mode === "vehicle" && <>
         {(!hasVehicle || stage === "failed") && (

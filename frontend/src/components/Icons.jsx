@@ -2,6 +2,12 @@
 const P = { fill: "none", stroke: "currentColor", strokeWidth: 1.8, strokeLinecap: "round", strokeLinejoin: "round" };
 
 const paths = {
+  box: (
+    <>
+      <path d="M3 7.5L12 3l9 4.5v9L12 21l-9-4.5v-9z" />
+      <path d="M3 7.5L12 12l9-4.5M12 12v9" />
+    </>
+  ),
   filter: <path d="M4 5h16l-6 7v6l-4 2v-8L4 5z" />,
   brake: (
     <>

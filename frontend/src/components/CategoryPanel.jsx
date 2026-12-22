@@ -1,5 +1,7 @@
-import { useState } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 import Icon from "./Icons.jsx";
+const ShelfModal = lazy(() => import("./ShelfModal.jsx")); // 3D yalnızca açılınca yüklenir
+import { matchStock, normCode, shortLocation, stockFor } from "../warehouseApi.js";
 import { translatePartName } from "../translatePartName.js";
 
 // Bir parça kategorisinin (ör. Fren sistemi) tüm kaynaklardan gelen sonuçları.
@@ -28,7 +30,7 @@ export function CopyButton({ value }) {
   );
 }
 
-function PartRow({ part, inQuote, onToggleQuote }) {
+function PartRow({ part, inQuote, onToggleQuote, stock = [], onShowStock }) {
   const [open, setOpen] = useState(false);
   const extra = (part.oem?.length || 0) + (part.cross?.length || 0) > 0;
   return (
@@ -38,6 +40,11 @@ function PartRow({ part, inQuote, onToggleQuote }) {
       </button>
       <span className="p-main">
         <span className="p-name">{translatePartName(part.name)}</span>
+        {stock.length > 0 && (
+          <button className="stock-badge" onClick={() => onShowStock(part, stock)} title="Depodaki yerini 3D göster">
+            <Icon name="box" size={13} /> Rafta: {shortLocation(stock[0])}{stock.length > 1 ? ` +${stock.length - 1}` : ""} · {stock.reduce((n, it) => n + it.qty, 0)} ad.
+          </button>
+        )}
         {(part.info || part.cross_from) && (
           <small className="p-info">
             {part.cross_from && <em className="xref">{part.cross_from} karşılığı</em>}
@@ -66,7 +73,7 @@ function PartRow({ part, inQuote, onToggleQuote }) {
   );
 }
 
-function SourceBlock({ source, category, quote, onToggleQuote }) {
+function SourceBlock({ source, category, quote, onToggleQuote, stockMatches, onlyStock, onShowStock }) {
   const status = STATUS[source.status] || STATUS.empty;
   return (
     <div className={`source ${source.status}`}>
@@ -90,10 +97,14 @@ function SourceBlock({ source, category, quote, onToggleQuote }) {
           <ul className="parts">
             {group.parts.map((part, i) => {
               const key = `${source.source}|${part.part_number}`;
+              const stock = stockFor(part, stockMatches);
+              if (onlyStock && !stock.length) return null;
               return (
                 <PartRow
                   key={`${part.part_number}-${i}`}
                   part={part}
+                  stock={stock}
+                  onShowStock={onShowStock}
                   inQuote={quote.some((q) => q.key === key)}
                   onToggleQuote={() =>
                     onToggleQuote({
@@ -118,8 +129,31 @@ function SourceBlock({ source, category, quote, onToggleQuote }) {
   );
 }
 
+/** Bir kategorideki tüm parça kodları (OEM, çapraz, parça no): depo eşleştirmesi için. */
+function partCodes(data) {
+  const codes = new Set();
+  for (const source of data?.sources || []) {
+    for (const group of source.groups || []) {
+      for (const part of group.parts || []) {
+        for (const c of [part.part_number, ...(part.oem || []), ...(part.cross || [])]) if (normCode(c)) codes.add(c);
+      }
+    }
+  }
+  return [...codes];
+}
+
 export default function CategoryPanel({ category, state, onRetry, onClose, quote, onToggleQuote }) {
+  const [stockMatches, setStockMatches] = useState(null);
+  const [onlyStock, setOnlyStock] = useState(false);
+  const [shelf, setShelf] = useState(null); // { title, stock }
+  useEffect(() => {
+    const codes = partCodes(state?.data);
+    if (!codes.length) return;
+    matchStock(codes).then(setStockMatches).catch(() => setStockMatches(null));
+  }, [state?.data]);
   if (!category) return null;
+  const inStock = new Set(Object.values(stockMatches || {}).flat().map((it) => it.id)).size;
+  const showStock = (part, stock) => setShelf({ title: `${part.name || part.part_number} · ${part.part_number}`, stock });
   return (
     <section className="result-section">
       <button className="icon-btn remove-category" onClick={onClose} title={category.title + " seçimini kaldır"}>
@@ -132,6 +166,14 @@ export default function CategoryPanel({ category, state, onRetry, onClose, quote
           <Icon name="chevron" size={18} />
         </summary>
         <div className="result-body">
+      {inStock > 0 && (
+        <div className="stock-filter">
+          <span><Icon name="box" size={15} /> Bu kategoride depoda {inStock} ürün var.</span>
+          <button className={`chip-toggle ${onlyStock ? "on" : ""}`} onClick={() => setOnlyStock(!onlyStock)}>
+            {onlyStock ? "Tümünü göster" : "Sadece depodakileri göster"}
+          </button>
+        </div>
+      )}
       {(!state || state.loading) && (
         <p className="shimmer">Kaynaklar taranıyor: {category.sources.map((s) => s.name).join(", ")}…</p>
       )}
@@ -141,8 +183,10 @@ export default function CategoryPanel({ category, state, onRetry, onClose, quote
         </p>
       )}
       {state?.data?.sources.map((source) => (
-        <SourceBlock key={source.source} source={source} category={category} quote={quote} onToggleQuote={onToggleQuote} />
+        <SourceBlock key={source.source} source={source} category={category} quote={quote} onToggleQuote={onToggleQuote}
+                     stockMatches={stockMatches} onlyStock={onlyStock} onShowStock={showStock} />
       ))}
+      {shelf && <Suspense fallback={null}><ShelfModal title={shelf.title} stock={shelf.stock} onClose={() => setShelf(null)} /></Suspense>}
         </div>
       </details>
     </section>

@@ -506,3 +506,97 @@ footer.fineprint { line-height: 1.6; color: var(--muted); }
   .browse .cat-text { display: flex; }
   .browse .cat-check { grid-area: 1 / 3; }
 }
+
+/* ---------- Depo (raflar, stok, 3D) */
+.depot-view .page { max-width: 1320px; }
+.depot { display: flex; flex-direction: column; gap: 16px; }
+.depot-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; }
+.depot-head h1 { font-size: 28px; font-weight: 650; }
+.depot-grid { display: grid; grid-template-columns: minmax(340px, 440px) 1fr; gap: 18px; align-items: start; }
+.depot-left { display: flex; flex-direction: column; gap: 16px; }
+.depot-right { position: sticky; top: 12px; display: flex; flex-direction: column; gap: 6px; }
+.depot .panel { background: var(--card); }
+.depot .panel h3, .layout-setup h3 { display: flex; align-items: center; gap: 8px; font-size: 17px; font-weight: 600; }
+.depot-form { display: grid !important; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px 12px !important; }
+.depot-form input, .depot-form select { width: 100%; }
+.depot-form h3, .depot-form .wide { grid-column: 1 / -1; }
+.depot-form label, .loc-pick, .layout-fields label, .rack-names label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--muted); }
+.depot input, .depot select, .layout-setup input {
+  border: 1px solid var(--line); border-radius: 7px; padding: 9px 10px; background: #fff; color: var(--text); font-size: 14px; min-width: 0;
+}
+.depot input:focus, .depot select:focus { outline: 2px solid #1a73e8; outline-offset: -1px; }
+.loc-row { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr) minmax(0, 1fr); gap: 8px; }
+.depot-form .primary { display: flex; justify-content: center; align-items: center; gap: 6px; }
+.stock-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.stock-head input { flex: 1; min-width: 180px; max-width: 260px; }
+.stock-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; max-height: 460px; overflow: auto; }
+.stock-list li { display: grid; grid-template-columns: 1fr auto auto auto; gap: 8px; align-items: center; padding: 9px 0; border-top: 1px solid var(--line); }
+.stock-list li.out { opacity: .5; }
+.s-main { display: flex; flex-direction: column; min-width: 0; }
+.s-main small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.s-qty { display: flex; align-items: center; gap: 2px; }
+.s-qty span { min-width: 26px; text-align: center; font-weight: 600; }
+.s-qty .icon-btn, .stock-list .icon-btn { width: 30px; height: 30px; font-size: 18px; }
+.loc-btn { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; padding: 5px 9px; border-radius: 999px; background: var(--surface-2); color: var(--text); white-space: nowrap; }
+.loc-btn:hover { background: #d7dce2; }
+.shelf3d { width: 100%; border-radius: var(--radius); overflow: hidden; border: 1px solid var(--line); background: #eef1f5; touch-action: none; }
+.shelf3d canvas { display: block; cursor: grab; }
+.layout-setup { background: var(--card); max-width: 640px; }
+.layout-setup.first { margin: 24px auto; }
+.layout-fields { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+.rack-names { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 8px; }
+.layout-setup .primary { align-self: flex-start; display: flex; align-items: center; gap: 6px; }
+
+/* Araç ekranında depo eşleşmesi */
+.stock-badge { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; font-weight: 600; padding: 4px 9px; border-radius: 999px;
+  background: var(--green-soft); color: var(--green); white-space: nowrap; }
+.stock-badge:hover { background: #cfe9d6; }
+.stock-filter { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; padding: 10px 12px; border-radius: 8px;
+  background: var(--green-soft); color: var(--green); font-size: 14px; }
+.stock-filter span { display: inline-flex; align-items: center; gap: 6px; }
+.chip-toggle { font-size: 13px; padding: 5px 11px; border-radius: 999px; border: 1px solid var(--green); color: var(--green); background: #fff; }
+.chip-toggle.on { background: var(--green); color: #fff; }
+.shelf-modal { width: min(980px, 100%); }
+.shelf-locs { display: flex; gap: 8px; flex-wrap: wrap; }
+.shelf-locs .loc-btn { flex-direction: column; align-items: flex-start; border-radius: 10px; padding: 8px 12px; gap: 2px; }
+.shelf-locs .loc-btn span { color: var(--muted); font-size: 12px; }
+.shelf-locs .loc-btn.on { background: #fce8e6; outline: 2px solid #d93025; }
+
+@media (max-width: 900px) {
+  .depot-grid { grid-template-columns: 1fr; }
+  .depot-right { position: static; order: -1; }
+  .layout-fields { grid-template-columns: 1fr 1fr; }
+}
+.p-main .stock-badge { align-self: flex-start; margin: 4px 0 2px; }
+
+/* Depo: arama, sekmeler, kritik stok, taşıma, hareketler */
+.depot-search { display: flex; align-items: center; gap: 10px; background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 6px 6px 6px 14px; color: var(--muted); }
+.depot-search input { flex: 1; border: 0 !important; outline: none !important; font-size: 15px; padding: 8px 4px !important; background: transparent !important; }
+.depot-search .primary { display: flex; align-items: center; gap: 6px; padding: 9px 18px; }
+.depot .head-actions { display: flex; gap: 6px; }
+.low-text { color: var(--red); }
+.tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--line); margin: -4px 0 2px; }
+.tabs button { display: inline-flex; align-items: center; gap: 6px; padding: 8px 12px; font-size: 14px; color: var(--muted); border-bottom: 2px solid transparent; margin-bottom: -1px; }
+.tabs button.on { color: var(--accent); border-bottom-color: var(--accent); font-weight: 600; }
+.stock-filters { display: flex; gap: 6px; }
+.chip-toggle.warn { border-color: var(--red); color: var(--red); }
+.chip-toggle.warn.on { background: var(--red); color: #fff; }
+.low-badge { font-style: normal; font-size: 11px; font-weight: 700; color: var(--red); background: var(--red-soft); border-radius: 999px; padding: 1px 7px; margin-left: 6px; vertical-align: middle; }
+.stock-list li { grid-template-columns: 1fr auto auto; }
+.s-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 5px; }
+.stock-list li.moving { background: #fff7e0; outline: 2px dashed #e37400; outline-offset: -2px; border-radius: 8px; padding-left: 8px; }
+.move-banner { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 9px 12px; border-radius: 9px; background: #fff7e0; color: #8a4b00; font-size: 14px; }
+.move-banner .text-btn { margin-left: auto; }
+.loc-title { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.loc-title .text-btn { margin-left: auto; }
+.moves { list-style: none; margin: 0; padding: 0; max-height: 460px; overflow: auto; }
+.moves li { display: grid; grid-template-columns: 70px 1fr auto 86px; gap: 10px; align-items: center; padding: 8px 0; border-top: 1px solid var(--line); font-size: 14px; }
+.mv-kind { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .3px; text-align: center; border-radius: 999px; padding: 3px 0; background: var(--surface-2); color: var(--muted); }
+.mv-kind.in { background: var(--green-soft); color: var(--green); }
+.mv-kind.out { background: var(--red-soft); color: var(--red); }
+.mv-kind.move { background: #e8f0fe; color: #1a5fb4; }
+.mv-main { display: flex; flex-direction: column; min-width: 0; }
+.mv-main small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mv-delta { font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.mv-time { text-align: right; white-space: nowrap; }
+@media (max-width: 600px) { .moves li { grid-template-columns: 64px 1fr auto; } .mv-time { display: none; } }
