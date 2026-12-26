@@ -142,6 +142,18 @@ def parse_tr_money(text: str) -> float | None:
     return float(m.group(1).replace(".", "").replace(",", "."))
 
 
+def _row_matches_query(query: str, raw: dict[str, Any]) -> bool:
+    """Yalnızca aranan kod ürün kodu veya OEM hücresinde birebir varsa eşleştir."""
+    wanted = _clean(query)
+    if not wanted:
+        return False
+    if _clean(str(raw.get("code", ""))) == wanted:
+        return True
+    # Bir OEM hücresi birden fazla kod içerebilir; parçaları ayırıp tam eşleşme ara.
+    refs = re.split(r"[,;/|\n]+", str(raw.get("oem", "")))
+    return any(_clean(ref) == wanted for ref in refs)
+
+
 _STOCK_WORDS = [
     ("sipariş üzerine", "Sipariş üzerine", False),
     ("az var", "Az var", True),
@@ -188,6 +200,8 @@ def parse_rows(site: EryazSite, table: dict[str, Any] | None, query: str,
                popup: dict[str, dict[str, str]] | None = None) -> list[dict[str, Any]]:
     rows = []
     for raw in (table or {}).get("rows", []):
+        if not _row_matches_query(query, raw):
+            continue
         extra = (popup or {}).get(raw["code"].replace(" ", "")) or {}
         net = parse_tr_money(extra.get("net") or raw.get("net", ""))
         list_price = parse_tr_money(raw.get("list", ""))
@@ -205,7 +219,7 @@ def parse_rows(site: EryazSite, table: dict[str, Any] | None, query: str,
             "stock_code": raw["code"],
             "brand": raw.get("maker", ""),
             "code": raw["code"],
-            "refs": [r for r in re.split(r"[\s,;-]+", raw.get("oem", "")) if len(r) > 3] or [query],
+            "refs": [r.strip() for r in re.split(r"[,;/|\n]+", raw.get("oem", "")) if _clean(r)],
             "name": raw.get("name", ""),
             "badges": [],
             "unit": raw.get("unit", ""),
@@ -374,7 +388,9 @@ def make_search_prices(site: EryazSite) -> Callable[..., dict[str, list[dict[str
         out: dict[str, list[dict[str, Any]]] = {}
         missing = []
         for key in keys:
-            cached = cache_get(site.id, key) if use_cache else None
+            # v2 prevents old broad-search rows from retaining fabricated OEM matches.
+            cache_key = f"exact-match-v2:{key}"
+            cached = cache_get(site.id, cache_key) if use_cache else None
             if cached is not None:
                 out[key] = cached
             else:
@@ -385,7 +401,7 @@ def make_search_prices(site: EryazSite) -> Callable[..., dict[str, list[dict[str
                 rows = sorted(fetched.get(key, []), key=lambda r: r["price_with_vat"])
                 out[key] = rows
                 if rows:  # boş sonucu önbelleğe alma (seçici hatası olabilir)
-                    cache_set(site.id, key, rows, CACHE_TTL_DAYS)
+                    cache_set(site.id, f"exact-match-v2:{key}", rows, CACHE_TTL_DAYS)
         return out
 
     return search_prices
