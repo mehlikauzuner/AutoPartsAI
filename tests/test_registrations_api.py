@@ -23,10 +23,10 @@ def _fake_ocr(boxes):
     return fake
 
 
-def _upload(client):
+def _upload(client, image=b"fake-image"):
     return client.post(
         "/vehicles/upload-registration",
-        files={"file": ("ruhsat.jpg", io.BytesIO(b"fake-image"), "image/jpeg")},
+        files={"file": ("ruhsat.jpg", io.BytesIO(image), "image/jpeg")},
     )
 
 
@@ -106,3 +106,42 @@ def test_evaluate_rereads_saved_images(client, monkeypatch):
     fields = {f["field"]: f for f in report["fields"]}
     assert fields["vin"]["accuracy"] == 1.0
     assert fields["model_year"]["accuracy"] == 0.0  # OCR yılı okuyamadı, kullanıcı girdi
+
+
+def test_delete_registration_removes_only_requested_record(client, monkeypatch):
+    monkeypatch.setattr(registrations_router, "read_registration", _fake_ocr([
+        OcrBox("(E) ŞASE NO", 10, 100, 120, 120, 0.9),
+        OcrBox("WVWZZZ1KZAW000002", 150, 100, 400, 120, 0.95),
+    ]))
+    first_id = _upload(client, b"first fake image").json()["registration_id"]
+    monkeypatch.setattr(registrations_router, "read_registration", _fake_ocr([
+        OcrBox("(E) ŞASE NO", 10, 100, 120, 120, 0.9),
+        OcrBox("WVWZZZ1KZAW000003", 150, 100, 400, 120, 0.95),
+    ]))
+    second_id = _upload(client, b"second fake image").json()["registration_id"]
+
+    response = client.delete(f"/registrations/{first_id}")
+
+    assert response.status_code == 200
+    assert response.json() == {"deleted": first_id}
+    assert [row["registration_id"] for row in client.get("/registrations").json()] == [second_id]
+    assert client.delete(f"/registrations/{first_id}").status_code == 404
+
+
+def test_delete_all_registrations_returns_deleted_count(client, monkeypatch):
+    monkeypatch.setattr(registrations_router, "read_registration", _fake_ocr([
+        OcrBox("(E) ŞASE NO", 10, 100, 120, 120, 0.9),
+        OcrBox("WVWZZZ1KZAW000002", 150, 100, 400, 120, 0.95),
+    ]))
+    _upload(client, b"first fake image")
+    monkeypatch.setattr(registrations_router, "read_registration", _fake_ocr([
+        OcrBox("(E) ŞASE NO", 10, 100, 120, 120, 0.9),
+        OcrBox("WVWZZZ1KZAW000003", 150, 100, 400, 120, 0.95),
+    ]))
+    _upload(client, b"second fake image")
+
+    response = client.delete("/registrations")
+
+    assert response.status_code == 200
+    assert response.json() == {"deleted": 2}
+    assert client.get("/registrations").json() == []
