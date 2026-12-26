@@ -12,7 +12,10 @@ AutoPartsAI is a Python/FastAPI prototype that reads vehicle information from re
 - Caches successful Bosch fitment results in a local SQLite database for seven days by default.
 - Searches vehicle-specific floor mats and trunk liners in the Rizline catalog by brand, model and year.
 - Displays common catalog part names in Turkish and supports equivalent-part searches by part number.
-- Builds a selected-parts list that can be printed, downloaded as CSV for Excel or opened as an email draft in the user's mail application.
+- Matches wholesaler results against the exact product or OEM number so unrelated search rows are excluded.
+- Shows indicative market price ranges when no live wholesaler offer is available.
+- Keeps the selected-parts quote list in browser storage; it can be printed, downloaded as CSV for Excel or opened as an email draft in the user's mail application.
+- Lets the user delete one or all saved registration records from the recent registrations list.
 - Chat-style upload interface: `/chat`
 - API documentation and interactive page: `/docs`
 - Health check: `/health`
@@ -137,7 +140,7 @@ Sources not used: sileceksepeti.com uses Cloudflare bot protection, so wipers co
 
 ## Wholesaler (toptancı) module
 
-After the parts are found, the app looks up each part's OEM number (Teknorot) or Bosch number in the B2B sites of the configured wholesalers, merges the offers and suggests the cheapest offer that is in stock, showing which wholesaler and which depot or branch it is in. The quote can be edited (brand, quantity, include/exclude) and printed or saved as PDF.
+After the parts are found, the app looks up each part's OEM number (Teknorot) or Bosch number in the B2B sites of the configured wholesalers. Results are matched against the product or OEM number, then merged; the cheapest in-stock offer is suggested with its wholesaler and depot or branch. If no live offer is found, an indicative sector price range may be shown. The quote can be edited (brand, quantity, include/exclude) and printed or saved as PDF.
 
 | Wholesaler | Site | Status |
 | --- | --- | --- |
@@ -174,6 +177,8 @@ Accounts live only in `.env` (see `.env.example`, e.g. `YKS_MUSTERI_KODU`, `YKS_
 | `GET` | `/registrations` | Lists the latest saved registration per vehicle (newest first, optional `vin` filter) |
 | `GET` | `/registrations/{id}` | One saved registration (`include_text=true` adds the masked OCR text) |
 | `PATCH` | `/registrations/{id}` | Corrects fields of a saved registration and marks it confirmed |
+| `DELETE` | `/registrations/{id}` | Deletes one saved registration and its stored image |
+| `DELETE` | `/registrations` | Deletes all saved registrations and their stored images |
 
 See `/docs` for request and response examples.
 
