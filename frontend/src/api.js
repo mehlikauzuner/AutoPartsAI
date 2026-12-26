@@ -54,8 +54,9 @@ export async function getCategories() {
 }
 
 /** Bir kategori için tüm kaynakların (Bosch, Niken, Teknorot…) sonuçları. */
-export async function getCategoryParts(key, vin, { hints, brand, model, type_code } = {}) {
+export async function getCategoryParts(key, vin, { hints, brand, model, type_code, candidate } = {}) {
   const params = new URLSearchParams({ vin });
+  if (candidate) params.set("candidate", candidate);
   for (const [k, v] of Object.entries({ ...(hints || {}), brand, model, type_code })) {
     if (v !== null && v !== undefined && String(v).trim() !== "") params.set(k, String(v).trim());
   }
@@ -89,6 +90,8 @@ export async function searchParts(vin, { candidate, q, hints } = {}) {
       kind: "ambiguous",
       candidates: data.detail.candidates,
       ranked: data.detail.ranked,
+      applied: data.detail.applied_filters || [],
+      unavailable: data.detail.unavailable_filters || [],
       message: data.detail.message,
     };
   }
@@ -120,6 +123,22 @@ export async function getRecentRegistrations(limit = 5) {
   const res = await fetch(`/registrations?limit=${limit}`);
   if (!res.ok) return [];
   return res.json();
+}
+
+/** Bir ruhsat kaydını ve sunucudaki görsel kopyasını siler. */
+export async function deleteRegistration(id) {
+  const res = await fetch(`/registrations/${id}`, { method: "DELETE" });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(errorMessage(data, "Ruhsat silinemedi."));
+  return data;
+}
+
+/** Tüm ruhsat geçmişini ve sunucudaki görsel kopyalarını siler. */
+export async function deleteAllRegistrations() {
+  const res = await fetch("/registrations", { method: "DELETE" });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(errorMessage(data, "Ruhsat geçmişi silinemedi."));
+  return data;
 }
 
 /** Ruhsat OCR başarım raporu. */

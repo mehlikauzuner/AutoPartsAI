@@ -1,5 +1,5 @@
-import { lazy, Suspense, useEffect, useRef, useState } from "react";
-import { checkHealth, getCategories, getCategoryParts, getRecentRegistrations, searchParts, updateRegistration, uploadRegistration } from "./api.js";
+import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { checkHealth, deleteAllRegistrations, deleteRegistration, getCategories, getCategoryParts, getRecentRegistrations, searchParts, updateRegistration, uploadRegistration } from "./api.js";
 import { cleanVin, vinProblem } from "./vin.js";
 import CatalogHeader from "./components/CatalogHeader.jsx";
 import Icon from "./components/Icons.jsx";
@@ -42,7 +42,14 @@ function splitVehicle(name = "") {
 }
 
 function hintsFromRegistration(r) {
+  const model = String(r.model || "").trim();
+  const brand = String(r.brand || "").trim();
+  const fullModel = brand && !model.toLocaleLowerCase("tr-TR").startsWith(brand.toLocaleLowerCase("tr-TR"))
+    ? `${brand} ${model}`
+    : model;
   return {
+    brand,
+    model: fullModel,
     engine_code: r.engine_code || "",
     power_kw: r.power_kw ?? "",
     displacement_cc: r.displacement_cc ?? "",
@@ -51,9 +58,34 @@ function hintsFromRegistration(r) {
   };
 }
 
+function candidateForModel(candidates, model) {
+  if (!model?.trim()) return null;
+  const normalize = (value) => value.toLocaleLowerCase("tr-TR").replace(/[^a-z0-9]+/g, " ").trim();
+  const needle = normalize(model);
+  if (needle.length < 6) return null;
+  const matches = candidates.filter((name) => normalize(name).includes(needle));
+  return matches.length === 1 ? matches[0] : null;
+}
+
+function partSummary(parts) {
+  const names = new Map();
+  for (const part of parts) {
+    const name = part.name.split(/[,;(]/)[0].trim();
+    if (!name || name === "Ürün adı katalogda okunamadı") continue;
+    const key = name.toLocaleLowerCase("tr-TR");
+    if (!names.has(key)) names.set(key, name);
+  }
+  if (!names.size) return `${parts.length} parça`;
+  const preview = [...names.values()].slice(0, 2).map((name) =>
+    name.length > 22 ? name.slice(0, 21).trimEnd() + "…" : name
+  );
+  const remaining = names.size - preview.length;
+  return preview.join(", ") + (remaining ? ` +${remaining}` : "");
+}
+
 export default function App() {
   const [apiUp, setApiUp] = useState(null);
-  const [categories, setCategories] = useState([]);
+  const [sourceCategories, setCategories] = useState([]);
   const [input, setInput] = useState("");
   const [hints, setHints] = useState(EMPTY_HINTS);
   const [showHints, setShowHints] = useState(false);
@@ -71,9 +103,27 @@ export default function App() {
   const [dragging, setDragging] = useState(false);
   const [mode, setMode] = useState("vehicle"); // vehicle | cross | depot
   const [quote, setQuote] = useState(loadQuote);
+  const [quoteAmounts, setQuoteAmounts] = useState({});
   const [recent, setRecent] = useState([]);
+  const [deleteConfirm, setDeleteConfirm] = useState(null);
+  const [deleteBusy, setDeleteBusy] = useState(false);
   const [showStats, setShowStats] = useState(false);
   const fileRef = useRef(null);
+  const categoryList = useRef(null);
+  const results = useRef(null);
+  const pendingCategory = useRef(false);
+
+  useLayoutEffect(() => {
+    if (!pendingCategory.current || !selected.length) return;
+    pendingCategory.current = false;
+    const list = categoryList.current;
+    const button = list?.querySelector(`[data-category="${selected.at(-1)}"]`);
+    if (list && button && list.scrollHeight > list.clientHeight) {
+      list.scrollTop += button.getBoundingClientRect().top - list.getBoundingClientRect().top
+        - (list.clientHeight - button.offsetHeight) / 2;
+    }
+    results.current?.lastElementChild?.scrollIntoView({ block: "start" });
+  }, [selected]);
 
   useEffect(() => {
     checkHealth().then(setApiUp);
@@ -89,7 +139,9 @@ export default function App() {
   }, [quote]);
 
   function toggleQuote(item) {
-    setQuote((q) => (q.some((x) => x.key === item.key) ? q.filter((x) => x.key !== item.key) : [...q, { ...item, qty: 1 }]));
+    setQuote((q) => (q.some((x) => x.key === item.key)
+      ? q.filter((x) => x.key !== item.key)
+      : [...q, { ...item, vehicle_variant: identify?.vehicle?.selected || null, qty: 1 }]));
   }
 
   function openRecent(reg) {
@@ -100,6 +152,33 @@ export default function App() {
     setInput(reg.vin);
     setMode("vehicle");
     identifyVehicle(reg.vin, { h });
+  }
+
+  async function removeRecent(reg) {
+    setDeleteConfirm({ type: "one", registration: reg });
+  }
+
+  async function removeAllRecent() {
+    setDeleteConfirm({ type: "all" });
+  }
+
+  async function confirmDelete() {
+    if (!deleteConfirm || deleteBusy) return;
+    setDeleteBusy(true);
+    try {
+      if (deleteConfirm.type === "all") {
+        await deleteAllRegistrations();
+        setRecent([]);
+      } else {
+        await deleteRegistration(deleteConfirm.registration.registration_id);
+        setRecent(await getRecentRegistrations());
+      }
+      setDeleteConfirm(null);
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setDeleteBusy(false);
+    }
   }
 
   function reset() {
@@ -118,27 +197,62 @@ export default function App() {
   }
 
   async function identifyVehicle(targetVin, { candidate, h = hints } = {}) {
+    const previousCandidates = candidate && identify?.candidates?.length
+      ? {
+          candidates: identify.candidates,
+          ranked: identify.ranked,
+          applied: identify.applied,
+          unavailable: identify.unavailable,
+          message: identify.message,
+        }
+      : null;
+    let exactModelSelected = false;
     setVin(targetVin);
     setStage("identifying");
     setError("");
+    if (previousCandidates) setIdentify(previousCandidates);
     setSelected([]);
     setPanels({});
     try {
-      const res = await searchParts(targetVin, { candidate, hints: h });
+      let res = await searchParts(targetVin, { candidate, hints: h });
+      if (!candidate && res.kind === "ambiguous") {
+        const exactCandidate = candidateForModel(res.candidates, h.model);
+        if (exactCandidate) {
+          exactModelSelected = true;
+          res = await searchParts(targetVin, { candidate: exactCandidate, hints: h });
+          if (res.kind === "ambiguous") {
+            throw new Error("Ruhsattaki modelle eşleşen Bosch sürümü seçilemedi.");
+          }
+        }
+      }
       if (res.kind === "needs_hints") {
         setIdentify({ message: res.message });
         setStage("needHints");
         setShowHints(true);
       } else if (res.kind === "ambiguous") {
-        setIdentify({ candidates: res.candidates, ranked: res.ranked, message: res.message });
+        setIdentify({ candidates: res.candidates, ranked: res.ranked, applied: res.applied, unavailable: res.unavailable, message: res.message });
         setStage("pick");
       } else {
+        const selectedName = res.data?.vehicle?.selected;
+        if (selectedName) {
+          setQuote((items) => items.filter((item) =>
+            item.vin !== targetVin || !item.vehicle_variant || item.vehicle_variant === selectedName
+          ));
+        }
         setIdentify(res.data);
         setStage("ready");
       }
     } catch (e) {
-      setError(e.message);
-      setStage("failed");
+      const attemptedModel = candidate?.split(" • ")[0];
+      setError(attemptedModel ? `${attemptedModel}: ${e.message}` : e.message);
+      // Ruhsattaki model tek adaya uyuyorsa başarısız aramadan sonra kardeş sürümleri sunma.
+      const candidatesToRestore = exactModelSelected ? null : previousCandidates;
+      if (candidatesToRestore) {
+        setIdentify(candidatesToRestore);
+        setStage("pick");
+      } else {
+        setStage("failed");
+      }
     }
   }
 
@@ -213,7 +327,30 @@ export default function App() {
     }
   }
 
+  const boschCategories = (identify?.categories ?? []).filter((group) => !group.covered).map(({ category, parts, icon }, index) => ({
+    key: `bosch-${index}`,
+    title: category,
+    subtitle: partSummary(parts),
+    icon: icon || "tag",
+    sources: [{ id: "bosch", name: "Bosch" }],
+    parts,
+  }));
+  const categories = [...sourceCategories, ...boschCategories];
+
   async function loadCategory(key) {
+    const category = categories.find((entry) => entry.key === key);
+    if (category?.parts) {
+      const source = {
+        source: "bosch",
+        name: "Bosch",
+        status: "ok",
+        count: category.parts.length,
+        url: identify.catalog_url,
+        groups: [{ label: category.title, parts: category.parts }],
+      };
+      setPanels((p) => ({ ...p, [key]: { data: { sources: [source] } } }));
+      return;
+    }
     setPanels((p) => ({ ...p, [key]: { loading: true } }));
     try {
       const data = await getCategoryParts(key, vin, {
@@ -221,6 +358,7 @@ export default function App() {
         brand: registration?.brand,
         model: registration?.model,
         type_code: registration?.type_code,
+        candidate: identify?.vehicle?.selected,
       });
       setPanels((p) => ({ ...p, [key]: { data } }));
     } catch (e) {
@@ -233,6 +371,7 @@ export default function App() {
       setSelected(selected.filter((k) => k !== key));
       return;
     }
+    pendingCategory.current = true;
     setSelected([...selected, key]);
     if (!panels[key]?.data && !panels[key]?.loading) loadCategory(key);
   }
@@ -338,14 +477,22 @@ export default function App() {
             {error && <p className="err">{error}</p>}
             {!hasVehicle && recent.length > 0 && (
               <div className="recent">
-                <h3>Son okunan ruhsatlar</h3>
+                <div className="recent-header">
+                  <h3>Son okunan ruhsatlar</h3>
+                  <button className="recent-clear" onClick={removeAllRecent}>Tümünü temizle</button>
+                </div>
                 {recent.map((r) => (
-                  <button key={r.registration_id} className="recent-item" onClick={() => r.vin && openRecent(r)} disabled={!r.vin}>
-                    <Icon name="list" size={16} />
-                    <span>{[r.brand, r.model, r.model_year].filter(Boolean).join(" ") || "Araç"}</span>
-                    <span className="mono muted">{r.vin || "şasi okunamadı"}</span>
-                    {r.plate && <span className="muted">{r.plate}</span>}
-                  </button>
+                  <div key={r.registration_id} className="recent-row">
+                    <button className="recent-item" onClick={() => r.vin && openRecent(r)} disabled={!r.vin}>
+                      <Icon name="list" size={16} />
+                      <span>{[r.brand, r.model, r.model_year].filter(Boolean).join(" ") || "Araç"}</span>
+                      <span className="mono muted">{r.vin || "şasi okunamadı"}</span>
+                      {r.plate && <span className="muted">{r.plate}</span>}
+                    </button>
+                    <button type="button" className="recent-delete" onClick={() => removeRecent(r)} title="Ruhsatı sil" aria-label="Ruhsatı sil">
+                      <Icon name="trash" size={16} /> Sil
+                    </button>
+                  </div>
                 ))}
               </div>
             )}
@@ -372,6 +519,7 @@ export default function App() {
               <div className="vc-top">
                 <span className="vc-icon"><Icon name="car" size={22} /></span>
                 <div>
+                  {stage === "pick" && <span className="muted small">{registration ? "Ruhsattan okunan; katalog sürümü henüz seçilmedi" : "VIN için katalog sürümü seçilmedi"}</span>}
                   <h2>{vehicleName ? splitVehicle(vehicleName).title : registration?.brand ? `${registration.brand} ${registration.model || ""}` : "Araç"}</h2>
                   <div className="vin-line mono">{vin || registration?.vin || "—"}</div>
                 </div>
@@ -397,7 +545,10 @@ export default function App() {
               {stage === "reading" && <p className="shimmer">Ruhsat okunuyor…</p>}
               {stage === "identifying" && <p className="shimmer">Bosch kataloğunda araç tanımlanıyor… İlk arama 20–40 sn sürebilir.</p>}
               {stage === "pick" && (
-                <Picker data={identify} onPick={(name) => identifyVehicle(vin, { candidate: name })} />
+                <>
+                  {error && <p className="err picker-error">Bu sürüm için katalog sonucu alınamadı. Başka bir seçeneği deneyin veya aynı seçeneğe yeniden basın. ({error})</p>}
+                  <Picker data={identify} onPick={(name) => identifyVehicle(vin, { candidate: name })} />
+                </>
               )}
               {stage === "needHints" && (
                 <div className="need-hints">
@@ -417,7 +568,7 @@ export default function App() {
         {hasVehicle && stage !== "failed" && stage !== "review" && (
           <details className={selected.length ? "categories" : "categories browse"} open>
             <summary>Hangi parçalar lazım?<small>{selected.length ? `${selected.length} seçili` : `${categories.length} kategori`}</small><Icon name="chevron" size={18} /></summary>
-            <div className="category-list">
+            <div className="category-list" ref={categoryList}>
               {!selected.length && (
                 <div className="category-columns" aria-hidden="true">
                   <span>Kategori</span><span>Parçalar</span><span>Kataloglar</span>
@@ -428,6 +579,7 @@ export default function App() {
                 return (
                   <button
                     key={c.key}
+                    data-category={c.key}
                     className={`cat ${on ? "on" : ""}`}
                     aria-pressed={on}
                     disabled={stage !== "ready"}
@@ -452,10 +604,11 @@ export default function App() {
           </details>
         )}
 
-        <div className="part-results">
+        <div className="part-results" ref={results}>
         {/* 4) Sonuçlar */}
         {selected.map((key) => (
           <CategoryPanel
+            vin={vin}
             key={key}
             category={categories.find((c) => c.key === key)}
             state={panels[key]}
@@ -471,9 +624,10 @@ export default function App() {
         {/* Fiyat teklifi (bayi) */}
         {stage === "ready" && (
           <PriceQuote
+            key={JSON.stringify([vin, ...quote.filter((item) => item.vin === vin).map((item) => item.key)])}
             vin={vin}
-            categories={categories}
-            selected={selected}
+            quote={quote}
+            onQuoteAmounts={setQuoteAmounts}
             vehicleTitle={vehicleName ? splitVehicle(vehicleName).title : [registration?.brand, registration?.model].filter(Boolean).join(" ")}
             registration={registration}
             request={{
@@ -489,12 +643,40 @@ export default function App() {
         </>}
       </main>
 
-      <QuoteBar
-        items={quote}
-        setItems={setQuote}
-        vehicle={{ vin: vin || registration?.vin, name: vehicleName ? splitVehicle(vehicleName).title : [registration?.brand, registration?.model].filter(Boolean).join(" ") }}
-      />
+      {stage === "ready" && (
+        <QuoteBar
+          items={quote}
+        amounts={quoteAmounts}
+          setItems={setQuote}
+          vehicle={{ vin: vin || registration?.vin, name: vehicleName ? splitVehicle(vehicleName).title : [registration?.brand, registration?.model].filter(Boolean).join(" ") }}
+        />
+      )}
       {showStats && <StatsModal onClose={() => setShowStats(false)} />}
+      {deleteConfirm && (
+        <div className="modal-back" onMouseDown={(e) => e.target === e.currentTarget && !deleteBusy && setDeleteConfirm(null)}>
+          <section className="modal confirm-modal" role="alertdialog" aria-modal="true" aria-labelledby="delete-title">
+            <div className="modal-head">
+              <div className="confirm-title">
+                <span className="cat-icon"><Icon name="trash" size={20} /></span>
+                <div>
+                  <h3 id="delete-title">{deleteConfirm.type === "all" ? "Tüm eski kayıtları sil?" : "Eski kaydı sil?"}</h3>
+                  <p className="muted small">
+                    {deleteConfirm.type === "all"
+                      ? "Kayıtlı ruhsatlar ve saklanan görseller silinecek. Bu işlem geri alınamaz."
+                      : `${[deleteConfirm.registration.brand, deleteConfirm.registration.model, deleteConfirm.registration.model_year].filter(Boolean).join(" ") || "Bu ruhsat"} kaydı ve saklanan görseli silinecek.`}
+                  </p>
+                </div>
+              </div>
+            </div>
+            <div className="modal-actions">
+              <button className="ghost" onClick={() => setDeleteConfirm(null)} disabled={deleteBusy}>Vazgeç</button>
+              <button className="primary" onClick={confirmDelete} disabled={deleteBusy}>
+                <Icon name="trash" size={15} /> {deleteBusy ? "Siliniyor…" : "Kaydı sil"}
+              </button>
+            </div>
+          </section>
+        </div>
+      )}
 
     </div>
   );
@@ -529,6 +711,9 @@ function Picker({ data, onPick }) {
   return (
     <div className="picker">
       <p>{data?.message || "Birden fazla sürüm var."} Hangisi sizin aracınız?</p>
+      <p className="muted small">Bosch'ta bulunmayan filtreler atlanır; aşağıdaki seçenekler eşleşen diğer ruhsat bilgilerine göre listelenir.</p>
+      {data?.applied?.length > 0 && <p className="muted small">Uygulanan filtreler: {data.applied.join(" · ")}</p>}
+      {data?.unavailable?.length > 0 && <p className="muted small">Uygulanamayan filtreler: {data.unavailable.join(" · ")}</p>}
       <div className="options">
         {rows.map((r) => {
           const v = splitVehicle(r.name);

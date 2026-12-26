@@ -73,7 +73,7 @@ function PartRow({ part, inQuote, onToggleQuote, stock = [], onShowStock }) {
   );
 }
 
-function SourceBlock({ source, category, quote, onToggleQuote, stockMatches, onlyStock, onShowStock }) {
+function SourceBlock({ vin, source, category, quote, onToggleQuote, stockMatches, onlyStock, onShowStock }) {
   const status = STATUS[source.status] || STATUS.empty;
   return (
     <div className={`source ${source.status}`}>
@@ -91,12 +91,13 @@ function SourceBlock({ source, category, quote, onToggleQuote, stockMatches, onl
         )}
       </div>
       {source.notice && <p className="muted small">{source.notice}</p>}
-      {source.groups?.filter((group) => !["diğer", "other"].includes(group.label.trim().toLocaleLowerCase("tr-TR"))).map((group) => (
-        <details className="group" key={group.label} open>
+      {source.groups?.filter((group) => source.source === "bosch" || !["diğer", "other"].includes(group.label.trim().toLocaleLowerCase("tr-TR"))).map((group, groupIndex) => (
+        <details className="group" key={groupIndex} open>
           <summary>{group.label} ({group.parts.length}) <Icon name="chevron" size={16} /></summary>
           <ul className="parts">
             {group.parts.map((part, i) => {
-              const key = `${source.source}|${part.part_number}`;
+              const key = JSON.stringify([vin, category.key, source.source, group.label, groupIndex, part.part_number, i]);
+              const oem = source.source === "teknorot" && part.oem?.[0]?.trim().replace(/\*+$/, "").trim();
               const stock = stockFor(part, stockMatches);
               if (onlyStock && !stock.length) return null;
               return (
@@ -109,6 +110,9 @@ function SourceBlock({ source, category, quote, onToggleQuote, stockMatches, onl
                   onToggleQuote={() =>
                     onToggleQuote({
                       key,
+                      vin,
+                      query: oem || part.part_number,
+                      query_type: source.source === "bosch" ? "Bosch no" : oem ? "OEM" : "Parça no",
                       category: category.title,
                       group: group.label,
                       source: source.name,
@@ -142,7 +146,7 @@ function partCodes(data) {
   return [...codes];
 }
 
-export default function CategoryPanel({ category, state, onRetry, onClose, quote, onToggleQuote }) {
+export default function CategoryPanel({ vin, category, state, onRetry, onClose, quote, onToggleQuote }) {
   const [stockMatches, setStockMatches] = useState(null);
   const [onlyStock, setOnlyStock] = useState(false);
   const [shelf, setShelf] = useState(null); // { title, stock }
@@ -183,7 +187,7 @@ export default function CategoryPanel({ category, state, onRetry, onClose, quote
         </p>
       )}
       {state?.data?.sources.map((source) => (
-        <SourceBlock key={source.source} source={source} category={category} quote={quote} onToggleQuote={onToggleQuote}
+        <SourceBlock vin={vin} key={source.source} source={source} category={category} quote={quote} onToggleQuote={onToggleQuote}
                      stockMatches={stockMatches} onlyStock={onlyStock} onShowStock={showStock} />
       ))}
       {shelf && <Suspense fallback={null}><ShelfModal title={shelf.title} stock={shelf.stock} onClose={() => setShelf(null)} /></Suspense>}
