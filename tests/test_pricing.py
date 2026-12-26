@@ -164,3 +164,24 @@ def test_search_all_merges_suppliers_and_survives_one_failure():
     result = suppliers.search_all(["77367379"], sups)
     assert [o["supplier"] for o in result["offers"]["77367379"]] == ["B", "A"]
     assert {r["id"]: r["status"] for r in result["suppliers"]} == {"a": "ok", "b": "ok", "c": "error"}
+
+
+def test_quote_uses_market_range_when_no_supplier_offer_is_available():
+    quote = service.build_quote(
+        "WVWZZZ1KZAW000002",
+        [],
+        selected_items=[{
+            "name": "Sis lambası ampulü",
+            "category": "Ampuller",
+            "group": "Sis lambası",
+            "query": "H1",
+            "query_type": "Bosch no",
+        }],
+        pricer=lambda codes: {"offers": {}, "suppliers": []},
+    )
+
+    assert quote["items"][0]["best"] is None
+    assert quote["items"][0]["market"] == {
+        "minimum": 90, "maximum": 350, "supplier": "Sektör fiyat aralığı",
+    }
+    assert quote["total_best_with_vat"] == 0

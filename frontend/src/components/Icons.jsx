@@ -2,6 +2,21 @@
 const P = { fill: "none", stroke: "currentColor", strokeWidth: 1.8, strokeLinecap: "round", strokeLinejoin: "round" };
 
 const paths = {
+  starterBattery: <path d="M3 8h18v12H3zM5 8V5h4v3m6 0V5h4v3M6 14h4m-2-2v4m6-2h4" />,
+  climate: <path d="M12 2v20M3.3 7l17.4 10M3.3 17L20.7 7M9 4l3 3 3-3M9 20l3-3 3 3M4 10l3-1-1-3m14 8-3 1 1 3M4 14l3 1-1 3m14-8-3-1 1-3" />,
+  headlamp: <path d="M11 5Q22 3 22 12t-11 7zM2 9l6-3M2 14l6-3M2 19l6-3" />,
+  injector: <path d="M9 3h6v5h3v4h-3l-1 5h-4l-1-5H6V8h3zM12 20v2m-3-2-2 2m8-2 2 2" />,
+  glowPlug: <path d="M10 2h4v5l2 2v4H8V9l2-2zM10 13v7a2 2 0 0 0 4 0v-7M8 10h8" />,
+  relay: <path d="M4 3h16v13H4zM7 16v5m5-5v5m5-5v5M13 5l-4 5h6l-4 4" />,
+  cartridge: <path d="M5 5q7-5 14 0v14q-7 5-14 0zM5 5q7 5 14 0M8 9v8m4-7v8m4-9v8" />,
+  caliper: <path d="M17 5a9 9 0 1 0 0 14M17 4h4v16h-4l-2-5V9zM11 10a2 2 0 1 0 0 4 2 2 0 1 0 0-4" />,
+  alternator: <path d="M12 4a8 8 0 1 0 0 16 8 8 0 1 0 0-16M12 9a3 3 0 1 0 0 6 3 3 0 1 0 0-6M12 4V2h5m-5 18v2H7M4 12H2m18 0h2M8 8l1 1m6 6 1 1m0-8-1 1m-6 6-1 1" />,
+  radiator: <path d="M3 6h18v13H3zM7 6V3h5v3M7 9v7m5-7v7m5-7v7M3 10H1m20 5h2" />,
+  sensor: <path d="M3 8h6v8H3zM9 10h4v4H9M16 9q3 3 0 6m3-9q6 6 0 12M3 12H1" />,
+  windscreen: <path d="M2 18 5 6q7-3 14 0l3 12q-10-3-20 0M12 16l4-7M8 7l10 5" />,
+  timingBelt: <path d="M8 3h7a6 6 0 0 1 6 6l-1 7a6 6 0 0 1-6 5H8a5 5 0 0 1-5-5V8a5 5 0 0 1 5-5zM9 7a2 2 0 1 0 0 4 2 2 0 1 0 0-4M13 14a2 2 0 1 0 0 4 2 2 0 1 0 0-4" />,
+  fuelPump: <path d="M3 21V4h11v17M2 21h13M6 7h5v5H6zM14 13h2q2 0 2 2v2a2 2 0 0 0 4 0V9l-4-4m4 6-3-2" />,
+  suspension: <path d="M8 3h8M12 3v18M7 6h10L7 10h10L7 14h10L7 18h10M9 21h6" />,
   box: (
     <>
       <path d="M3 7.5L12 3l9 4.5v9L12 21l-9-4.5v-9z" />
@@ -66,6 +81,7 @@ const paths = {
     </>
   ),
   x: <path d="M6 6l12 12M18 6L6 18" />,
+  trash: <path d="M4 7h16M10 11v6m4-6v6M6 7l1 14h10l1-14M9 7V4h6v3" />,
   tag: <path d="M3 12V4h8l10 10-8 8L3 12zM7.5 7.5h.01" />,
   print: <path d="M7 9V3h10v6M7 17H4v-7h16v7h-3M7 14h10v7H7z" />,
   refresh: <path d="M20 11A8 8 0 006 5.3L4 8M4 3v5h5M4 13a8 8 0 0014 5.7l2-2.7M20 21v-5h-5" />,

@@ -1,17 +1,14 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import { getPricingStatus, getQuote } from "../api.js";
 import Icon from "./Icons.jsx";
 import { translatePartName } from "../translatePartName.js";
 import { printSection } from "../print.js";
 
-// Toptancı fiyat teklifi: seçilen kategorilerdeki parçaların tüm tanımlı toptancılardaki fiyatları.
-// Her parça için stokta olan en ucuz teklif önerilir (toptancı + şube); kullanıcı değiştirip yazdırır.
-const PRICE_CATEGORIES = ["on-takim", "fren", "filtre", "silecek", "aku"];
 const branchText = (o) =>
   o?.in_stock_at?.length ? o.in_stock_at.join(", ") : o?.branches?.length ? "stokta yok" : "şube bilgisi yok";
 const tl = (v) => (v ?? 0).toLocaleString("tr-TR", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + " ₺";
 
-export default function PriceQuote({ vin, categories, selected, request, vehicleTitle, registration }) {
+export default function PriceQuote({ vin, quote, request, vehicleTitle, registration, onQuoteAmounts }) {
   const [status, setStatus] = useState(null);
   const [state, setState] = useState(null); // { loading } | { error } | { data }
   const [choice, setChoice] = useState({}); // query -> offer index
@@ -26,47 +23,76 @@ export default function PriceQuote({ vin, categories, selected, request, vehicle
     setChoice({});
     setQty({});
     setSkip({});
+    onQuoteAmounts?.({});
   }, [vin]);
 
-  const keys = (selected.length ? selected : PRICE_CATEGORIES).filter((k) => PRICE_CATEGORIES.includes(k));
+  const selected = quote
+    .filter((item) => (!item.vin || item.vin === vin) && (item.query || item.part_number))
+    .map((item) => ({
+      ...item,
+      vin,
+      query: item.query || item.part_number,
+      query_type: item.query_type || (item.source === "Bosch" ? "Bosch no" : "Parça no"),
+    }));
 
   async function load() {
     setState({ loading: true });
     try {
-      setState({ data: await getQuote({ ...request, vin, categories: keys }) });
+      setState({ data: await getQuote({ ...request, vin, items: selected }) });
     } catch (e) {
       setState({ error: e.message });
     }
   }
 
   const items = state?.data?.items || [];
-  const lines = useMemo(
-    () =>
-      items
-        .filter((it) => it.offers.length && !skip[it.query])
-        .map((it) => {
-          const offer = it.offers[choice[it.query] ?? it.best_index ?? 0];
-          const n = qty[it.query] ?? 1;
-          return { it, offer, n, total: offer.price_with_vat * n };
-        }),
-    [items, choice, qty, skip]
+  const lines = items.filter((it) => (it.offers.length || it.market) && !skip[it.key]).map((it) => {
+    const offer = it.offers[choice[it.key] ?? it.best_index ?? 0] ?? it.market;
+    const n = qty[it.key] ?? selected.find((part) => part.key === it.key)?.qty ?? 1;
+    return {
+      it,
+      offer,
+      n,
+      total: it.market
+        ? [it.market.minimum * n, it.market.maximum * n]
+        : [offer.price_with_vat * n, offer.price_with_vat * n],
+    };
+  });
+  const grand = lines.reduce(
+    ([minimum, maximum], line) => [minimum + line.total[0], maximum + line.total[1]],
+    [0, 0],
   );
-  const grand = lines.reduce((s, l) => s + l.total, 0);
-  const titles = keys.map((k) => categories.find((c) => c.key === k)?.title || k).join(", ");
+
+  useEffect(() => {
+    if (!state?.data) return;
+    const amounts = {};
+    for (const item of state.data.items || []) {
+      const offerIndex = choice[item.key] ?? item.best_index ?? 0;
+      const offer = item.offers[offerIndex] ?? item.market;
+      const count = qty[item.key] ?? quote.find((part) => part.key === item.key)?.qty ?? 1;
+      if (!offer || skip[item.key]) {
+        amounts[item.key] = skip[item.key] ? "Hariç" : "—";
+      } else if (item.market && !item.offers[offerIndex]) {
+        amounts[item.key] = `${tl(item.market.minimum * count)} – ${tl(item.market.maximum * count)}`;
+      } else {
+        amounts[item.key] = tl(offer.price_with_vat * count);
+      }
+    }
+    onQuoteAmounts?.(amounts);
+  }, [state?.data, choice, qty, skip, quote, onQuoteAmounts]);
 
   return (
     <section className="panel price-panel">
       <div className="panel-head">
         <span className="cat-icon"><Icon name="tag" size={22} /></span>
         <div>
-          <h3>Fiyat teklifi · toptancılar</h3>
+          <h3>Fiyat teklifi</h3>
           <small className="muted">
-            {titles} · KDV'li maliyet ·{" "}
+            {selected.length} seçili ürün · KDV'li maliyet ·{" "}
             {(status?.suppliers || []).map((s) => `${s.name}${s.configured ? "" : " (hesap yok)"}`).join(", ")}
           </small>
         </div>
         <div className="head-actions">
-          <button className="ghost" onClick={load} disabled={state?.loading || status?.credentials_configured === false}>
+          <button className="ghost" onClick={load} disabled={!selected.length || state?.loading}>
             <Icon name="refresh" size={16} /> {state?.data ? "Yenile" : "Fiyatları getir"}
           </button>
           {lines.length > 0 && (
@@ -79,17 +105,15 @@ export default function PriceQuote({ vin, categories, selected, request, vehicle
 
       {status?.credentials_configured === false && (
         <p className="muted small">
-          Hiçbir toptancı hesabı tanımlı değil. Proje klasöründeki <code>.env</code> dosyasında şifre satırlarını
-          (ör. <code>YKS_SIFRE=</code>) doldurun.
+          Toptancı hesabı tanımlı değil. Sektör aralıkları yaklaşık referans olarak gösterilir.
         </p>
       )}
       {!state && status?.credentials_configured && (
         <p className="muted small">
-          Seçili kategorilerdeki parçaların fiyatları tanımlı tüm toptancılardan sorgulanır; stokta olan en ucuz teklif önerilir (OEM ve Bosch numaralarıyla). Kategori seçmezseniz ön takım,
-          fren, filtre, silecek ve akü fiyatlanır. Not: Sorgu sırasında aynı kullanıcıyla tarayıcıda açık bayi oturumu kapanabilir.
+          {selected.length ? "Yalnızca seçili ürünler sorgulanır." : "Fiyat almak için ürünleri teklif listesine ekleyin."}
         </p>
       )}
-      {state?.loading && <p className="shimmer">Bayide parçalar aranıyor… parça sayısına göre 1–2 dakika sürebilir.</p>}
+      {state?.loading && <p className="shimmer">Seçili parçaların fiyatları aranıyor…</p>}
       {state?.error && <p className="err">{state.error}</p>}
 
       {state?.data && (
@@ -115,23 +139,25 @@ export default function PriceQuote({ vin, categories, selected, request, vehicle
             </thead>
             <tbody>
               {items.map((it) => {
-                const idx = choice[it.query] ?? it.best_index ?? 0;
-                const offer = it.offers[idx];
-                const off = skip[it.query] || !offer;
-                const n = qty[it.query] ?? 1;
+                const idx = choice[it.key] ?? it.best_index ?? 0;
+                const supplierOffer = it.offers[idx];
+                const isMarket = !supplierOffer && !!it.market;
+                const offer = supplierOffer ?? it.market;
+                const off = skip[it.key] || !offer;
+                const n = qty[it.key] ?? selected.find((part) => part.key === it.key)?.qty ?? 1;
                 return (
-                  <tr key={it.query} className={off ? "off" : ""}>
+                  <tr key={it.key} className={off ? "off" : ""}>
                     <td className="no-print">
                       <input
                         type="checkbox"
                         checked={!off}
                         disabled={!offer}
-                        onChange={() => setSkip({ ...skip, [it.query]: !skip[it.query] })}
+                        onChange={() => setSkip({ ...skip, [it.key]: !skip[it.key] })}
                         title="Teklife dahil et"
                       />
                     </td>
                     <td>
-                      <strong>{it.group}</strong> <span className="muted">· {it.category}</span>
+                      <strong>{it.name}</strong> · {it.group} <span className="muted">· {it.category}</span>
                       <small className="p-info">{it.query_type}: <span className="mono">{it.query}</span></small>
                     </td>
                     <td>
@@ -140,7 +166,7 @@ export default function PriceQuote({ vin, categories, selected, request, vehicle
                           <select
                             className="no-print"
                             value={idx}
-                            onChange={(e) => setChoice({ ...choice, [it.query]: +e.target.value })}
+                            onChange={(e) => setChoice({ ...choice, [it.key]: +e.target.value })}
                           >
                             {it.offers.map((o, i) => (
                               <option key={`${o.supplier}-${o.stock_code}`} value={i}>
@@ -153,7 +179,7 @@ export default function PriceQuote({ vin, categories, selected, request, vehicle
                           <small className="p-info">{translatePartName(offer.name)}{offer.badges?.length ? ` · ${offer.badges.join(", ")}` : ""}{offer.unit !== "ad." ? ` · birim: ${offer.unit}` : ""}</small>
                         </>
                       ) : (
-                        <span className="muted">Bayide bulunamadı</span>
+                        <span className="muted">{it.market ? "Sektör fiyat aralığı" : "Bayide bulunamadı"}</span>
                       )}
                     </td>
                     <td>
@@ -164,7 +190,7 @@ export default function PriceQuote({ vin, categories, selected, request, vehicle
                         </>
                       ) : "—"}
                     </td>
-                    <td className="num">{offer ? tl(offer.price_with_vat) : "—"}</td>
+                    <td className="num">{offer ? (isMarket ? `${tl(offer.minimum)} – ${tl(offer.maximum)}` : tl(offer.price_with_vat)) : "—"}</td>
                     <td>
                       {offer && (
                         <>
@@ -173,13 +199,13 @@ export default function PriceQuote({ vin, categories, selected, request, vehicle
                             type="number"
                             min="1"
                             value={n}
-                            onChange={(e) => setQty({ ...qty, [it.query]: Math.max(1, +e.target.value || 1) })}
+                            onChange={(e) => setQty({ ...qty, [it.key]: Math.max(1, +e.target.value || 1) })}
                           />
                           <span className="print-only">{n}</span>
                         </>
                       )}
                     </td>
-                    <td className="num">{offer && !off ? tl(offer.price_with_vat * n) : "—"}</td>
+                    <td className="num">{offer && !off ? (isMarket ? `${tl(offer.minimum * n)} – ${tl(offer.maximum * n)}` : tl(offer.price_with_vat * n)) : "—"}</td>
                   </tr>
                 );
               })}
@@ -188,7 +214,7 @@ export default function PriceQuote({ vin, categories, selected, request, vehicle
               <tr>
                 <td className="no-print" />
                 <td colSpan={5}><strong>Toplam ({lines.length} kalem, KDV dahil)</strong></td>
-                <td className="num"><strong>{tl(grand)}</strong></td>
+                <td className="num"><strong>{tl(grand[0])} – {tl(grand[1])}</strong></td>
               </tr>
             </tfoot>
           </table>

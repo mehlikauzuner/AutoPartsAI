@@ -16,6 +16,8 @@ from pydantic import BaseModel
 from src.models.vehicle import normalize_vin
 from src.storage.registrations import (
     PROJECT_ROOT,
+    clear_registrations,
+    delete_registration,
     get_registration,
     list_registrations,
     ocr_accuracy_report,
@@ -223,6 +225,20 @@ def evaluate_ocr():
 def get_registrations(limit: int = Query(default=50, ge=1, le=500), vin: str | None = None):
     """Kaydedilen ruhsatları en yeniden eskiye listeler."""
     return [_registration_response(record) for record in list_registrations(limit=limit, vin=vin)]
+
+
+@router.delete("/registrations")
+def delete_all_registrations():
+    """Tüm ruhsat kayıtlarını ve saklanan görsel kopyalarını siler."""
+    return {"deleted": clear_registrations()}
+
+
+@router.delete("/registrations/{record_id}")
+def delete_registration_by_id(record_id: int):
+    """Bir ruhsat kaydını ve saklanan görsel kopyasını siler."""
+    if not delete_registration(record_id):
+        raise HTTPException(status_code=404, detail="Kayıt bulunamadı.")
+    return {"deleted": record_id}
 
 
 @router.get("/registrations/{record_id}")

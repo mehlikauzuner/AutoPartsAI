@@ -99,25 +99,66 @@ def save_registration(
     ocr_text: str = "",
     ocr_seconds: Optional[float] = None,
 ) -> int:
-    """Okunan ruhsatı kaydeder ve kayıt numarasını döndürür."""
+    """Ruhsatı tek kayıt olarak saklar; aynı ruhsat yeniden okunursa kaydı günceller."""
     digest = None
     if image_path and image_path.exists():
         digest = hashlib.sha256(image_path.read_bytes()).hexdigest()
 
     now = _now()
     values = {name: _serialize(getattr(data, name)) for name in FIELD_COLUMNS}
+    vin = re.sub(r"[^A-Z0-9]", "", str(values.get("vin") or "").upper())
+    plate = re.sub(r"[^A-Z0-9]", "", str(values.get("plate") or "").upper())
+    removed_images: list[str | None] = []
     with _connect() as connection:
-        cursor = connection.execute(
-            f"""INSERT INTO registrations (created_at, updated_at, image_sha256, original_filename,
-                {", ".join(FIELD_COLUMNS)}, field_confidence, field_source, ocr_engines, ocr_text,
-                ocr_original, ocr_seconds)
-                VALUES (?, ?, ?, ?, {", ".join("?" for _ in FIELD_COLUMNS)}, ?, ?, ?, ?, ?, ?)""",
-            (now, now, digest, original_filename, *values.values(),
-             json.dumps(data.field_confidence), json.dumps(data.field_source, ensure_ascii=False),
-             json.dumps(data.ocr_engines), mask_personal_numbers(ocr_text),
-             json.dumps(values, ensure_ascii=False), ocr_seconds),
-        )
-        record_id = int(cursor.lastrowid)
+        rows = connection.execute(
+            "SELECT id, vin, plate, image_sha256, image_path, confirmed FROM registrations ORDER BY id DESC"
+        ).fetchall()
+        matches = []
+        for row in rows:
+            old_vin = re.sub(r"[^A-Z0-9]", "", str(row["vin"] or "").upper())
+            old_plate = re.sub(r"[^A-Z0-9]", "", str(row["plate"] or "").upper())
+            same_image = bool(digest and row["image_sha256"] == digest)
+            same_vin = len(vin) == 17 and old_vin == vin
+            same_plate = len(plate) >= 5 and old_plate == plate
+            if same_image or same_vin or same_plate:
+                matches.append(row)
+
+        if matches:
+            record_id = int(matches[0]["id"])
+            # Tekrarlanan geçmiş okumaları bir kayda indir; en yeni kaydı koru.
+            removed = matches[1:]
+            removed_images.extend(row["image_path"] for row in removed)
+            if removed:
+                connection.executemany("DELETE FROM registrations WHERE id = ?",
+                                       [(int(row["id"]),) for row in removed])
+            is_confirmed = bool(matches[0]["confirmed"])
+            assignments = []
+            params: list[Any] = []
+            if not is_confirmed:
+                for name in FIELD_COLUMNS:
+                    assignments.append(f"{name} = ?")
+                    params.append(values[name])
+                assignments.extend(("field_confidence = ?", "field_source = ?"))
+                params.extend((json.dumps(data.field_confidence),
+                               json.dumps(data.field_source, ensure_ascii=False)))
+            assignments.extend(("updated_at = ?", "image_sha256 = ?", "original_filename = ?",
+                                "ocr_engines = ?", "ocr_text = ?", "ocr_original = ?", "ocr_seconds = ?"))
+            params.extend((now, digest, original_filename, json.dumps(data.ocr_engines),
+                           mask_personal_numbers(ocr_text), json.dumps(values, ensure_ascii=False), ocr_seconds))
+            connection.execute(f"UPDATE registrations SET {', '.join(assignments)} WHERE id = ?",
+                               (*params, record_id))
+        else:
+            cursor = connection.execute(
+                f"""INSERT INTO registrations (created_at, updated_at, image_sha256, original_filename,
+                    {", ".join(FIELD_COLUMNS)}, field_confidence, field_source, ocr_engines, ocr_text,
+                    ocr_original, ocr_seconds)
+                    VALUES (?, ?, ?, ?, {", ".join("?" for _ in FIELD_COLUMNS)}, ?, ?, ?, ?, ?, ?)""",
+                (now, now, digest, original_filename, *values.values(),
+                 json.dumps(data.field_confidence), json.dumps(data.field_source, ensure_ascii=False),
+                 json.dumps(data.ocr_engines), mask_personal_numbers(ocr_text),
+                 json.dumps(values, ensure_ascii=False), ocr_seconds),
+            )
+            record_id = int(cursor.lastrowid)
 
         if image_path and image_path.exists():
             target_dir = _image_dir()
@@ -126,10 +167,15 @@ def save_registration(
             if suffix not in {".jpg", ".jpeg", ".png", ".webp", ".heic", ".bmp", ".tif", ".tiff"}:
                 suffix = ".jpg"
             target = target_dir / f"ruhsat_{record_id:05d}{suffix}"
+            old_path = connection.execute("SELECT image_path FROM registrations WHERE id = ?",
+                                          (record_id,)).fetchone()["image_path"]
+            if old_path and old_path != str(target):
+                removed_images.append(old_path)
             shutil.copyfile(image_path, target)
             connection.execute("UPDATE registrations SET image_path = ? WHERE id = ?",
                                (str(target.relative_to(PROJECT_ROOT)) if target.is_relative_to(PROJECT_ROOT)
                                 else str(target), record_id))
+    _remove_registration_images(removed_images)
     return record_id
 
 
@@ -188,6 +234,43 @@ def list_registrations(limit: int = 50, vin: Optional[str] = None) -> list[dict[
         if len(records) >= limit:
             break
     return records
+
+
+def _remove_registration_images(paths: list[str | None]) -> None:
+    image_root = _image_dir().resolve()
+    for value in paths:
+        if not value:
+            continue
+        path = Path(value)
+        path = path if path.is_absolute() else PROJECT_ROOT / path
+        try:
+            resolved = path.resolve()
+            if resolved.is_relative_to(image_root):
+                resolved.unlink(missing_ok=True)
+        except OSError:
+            # A missing or locked image should not leave its database record behind.
+            continue
+
+
+def delete_registration(record_id: int) -> bool:
+    """Bir ruhsat kaydını ve kayıt klasöründeki görsel kopyasını siler."""
+    with _connect() as connection:
+        row = connection.execute("SELECT image_path FROM registrations WHERE id = ?", (record_id,)).fetchone()
+        if row is None:
+            return False
+        image_path = row["image_path"]
+        connection.execute("DELETE FROM registrations WHERE id = ?", (record_id,))
+    _remove_registration_images([image_path])
+    return True
+
+
+def clear_registrations() -> int:
+    """Tüm ruhsat kayıtlarını ve kayıt klasöründeki görsel kopyalarını siler."""
+    with _connect() as connection:
+        rows = connection.execute("SELECT image_path FROM registrations").fetchall()
+        connection.execute("DELETE FROM registrations")
+    _remove_registration_images([row["image_path"] for row in rows])
+    return len(rows)
 
 
 def update_registration(record_id: int, changes: dict[str, Any], *, confirm: bool = True) -> Optional[dict[str, Any]]:

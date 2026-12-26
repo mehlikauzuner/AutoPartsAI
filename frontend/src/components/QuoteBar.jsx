@@ -15,7 +15,7 @@ function toCsv(rows, vehicle) {
   return "\ufeff" + lines.join("\n"); // Excel'de Türkçe karakterler için BOM
 }
 
-export default function QuoteBar({ items, setItems, vehicle }) {
+export default function QuoteBar({ items, setItems, vehicle, amounts = {} }) {
   const [open, setOpen] = useState(false);
   const [customerEmail, setCustomerEmail] = useState("");
   const [emailError, setEmailError] = useState("");
@@ -71,7 +71,7 @@ export default function QuoteBar({ items, setItems, vehicle }) {
             </div>
             <table className="quote-table">
               <thead>
-                <tr><th>Parça</th><th>Marka</th><th>Parça no</th><th>Adet</th><th className="no-print" /></tr>
+                <tr><th>Parça</th><th>Marka</th><th>Parça no</th><th>Adet</th><th className="num">Tutar</th><th className="no-print" /></tr>
               </thead>
               <tbody>
                 {items.map((r) => (
@@ -90,6 +90,7 @@ export default function QuoteBar({ items, setItems, vehicle }) {
                         onChange={(e) => setItems(items.map((x) => (x.key === r.key ? { ...x, qty: Math.max(1, +e.target.value || 1) } : x)))}
                       />
                     </td>
+                    <td className="num">{amounts[r.key] || "—"}</td>
                     <td className="no-print">
                       <button className="icon-btn" title="Çıkar" onClick={() => setItems(items.filter((x) => x.key !== r.key))}>
                         <Icon name="x" size={16} />

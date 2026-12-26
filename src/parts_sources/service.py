@@ -43,6 +43,7 @@ def fetch_category(
     model: str | None = None,
     year: int | None = None,
     type_code: str | None = None,
+    candidate: str | None = None,
 ) -> dict[str, Any]:
     category = get_category(key)
     if category is None:
@@ -52,7 +53,7 @@ def fetch_category(
     needs_rizline_fitment = "rizline" in category.sources and (not brand or not model or not year)
     if {"bosch", "niken", "trw", "brembo"} & set(category.sources) or not brand or needs_rizline_fitment:
         try:
-            result = search_parts(vin, vehicle_hint=hints or None)
+            result = search_parts(vin, vehicle_hint=hints or None, selected_candidate=candidate)
         except (CatalogUnavailable, CatalogNoFitment) as error:
             vehicle.bosch_error = str(error)
         else:

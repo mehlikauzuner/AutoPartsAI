@@ -45,3 +45,25 @@ def test_no_fitment_is_not_retried(monkeypatch):
     with pytest.raises(catalog.CatalogNoFitment):
         catalog.search_parts("VF1RJA002M0000001")
     assert len(attempts) == 1
+
+
+def test_catalog_cache_is_separate_for_each_selected_candidate(tmp_path, monkeypatch):
+    monkeypatch.setenv("AUTOPARTS_CACHE_DB", str(tmp_path / "catalog.sqlite3"))
+    vin = "VF1RJA002M0000001"
+    first = "Fiat Ducato 17 120 MultiJet"
+    second = "Fiat Ducato Maxi 20 120 MultiJet"
+
+    first_result = {
+        "status": "ok", "vehicle": {"selected": first},
+        "categories": [{"category": "Filtre", "parts": [{"name": "Yağ filtresi"}]}],
+    }
+    second_result = {
+        "status": "ok", "vehicle": {"selected": second},
+        "categories": [{"category": "Filtre", "parts": [{"name": "Hava filtresi"}]}],
+    }
+    catalog._save_cached_result(vin, first_result, first)
+    catalog._save_cached_result(vin, second_result, second)
+
+    assert catalog._get_cached_result(vin, first)["vehicle"]["selected"] == first
+    assert catalog._get_cached_result(vin, second)["vehicle"]["selected"] == second
+    assert catalog._get_cached_result(vin) is None

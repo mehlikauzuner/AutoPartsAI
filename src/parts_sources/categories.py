@@ -37,6 +37,29 @@ def _slot(label: str, pattern: str) -> Slot:
     return Slot(label, _re(pattern))
 
 
+BOSCH_ICONS = {
+    "Aküler": "starterBattery",
+    "Araç Klima Sistemleri": "climate",
+    "Aydınlatma Sistemleri": "headlamp",
+    "Benzin Enjeksiyon Yedek Parça": "injector",
+    "Dizel Yedek Parça": "glowPlug",
+    "Elektrik Yedek Parça": "relay",
+    "Filtre Sistemleri": "cartridge",
+    "Fren Sistemleri": "caliper",
+    "Marş motorları ve alternatörler": "alternator",
+    "Motor Soğutma Sistemleri": "radiator",
+    "Sensörler": "sensor",
+    "Silecek Sistemleri": "windscreen",
+    "Triger Kayışı ve Setleri": "timingBelt",
+    "Yakıt Tedarik": "fuelPump",
+    "Ön Takım Parçaları": "suspension",
+}
+
+
+def bosch_icon(category: str) -> str:
+    return BOSCH_ICONS.get(category.strip(), "tag")
+
+
 CATEGORIES: tuple[Category, ...] = (
     Category(
         key="on-takim",

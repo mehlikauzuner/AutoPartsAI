@@ -244,6 +244,10 @@ footer.fineprint { padding: 0 20px 20px; }
 .modal-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
 .modal-head h3 { font-size: 20px; font-weight: 500; }
 .modal-actions { display: flex; justify-content: flex-end; gap: 8px; flex-wrap: wrap; }
+.confirm-modal { width: min(460px, 100%); gap: 20px; }
+.confirm-title { display: flex; align-items: flex-start; gap: 12px; }
+.confirm-title .cat-icon { flex: 0 0 auto; color: var(--accent); }
+.confirm-title p { margin-top: 6px; line-height: 1.5; }
 .quote-table { width: 100%; border-collapse: collapse; font-size: 14px; }
 .quote-table th { text-align: left; font-weight: 500; color: var(--muted); font-size: 12px; padding: 6px 8px; border-bottom: 1px solid var(--line); }
 .quote-table td { padding: 8px; border-bottom: 1px solid #f1f3f4; vertical-align: middle; }
@@ -260,7 +264,14 @@ footer.fineprint { padding: 0 20px 20px; }
 
 .recent { margin-top: 10px; display: flex; flex-direction: column; gap: 6px; }
 .recent h3 { font-size: 14px; font-weight: 500; color: var(--muted); }
+.recent-header { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.recent-clear, .recent-delete { color: var(--muted); }
+.recent-clear { font-size: 13px; }
+.recent-row { display: flex; align-items: stretch; gap: 6px; }
 .recent-item { display: flex; align-items: center; gap: 10px; padding: 10px 14px; border-radius: 12px; background: var(--surface); text-align: left; font-size: 14px; flex-wrap: wrap; }
+.recent-row .recent-item { flex: 1; }
+.recent-delete { display: flex; align-items: center; justify-content: center; gap: 6px; min-width: 64px; padding: 0 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); font-size: 13px; }
+.recent-clear:hover, .recent-delete:hover { color: var(--accent); }
 .recent-item:hover:not(:disabled) { background: var(--surface-2); }
 
 /* ---------- Ruhsat okuma kontrolü */
@@ -426,7 +437,16 @@ footer.fineprint { line-height: 1.6; color: var(--muted); }
 }
 
 /* Araç ve parça listeleri */
-.vehicle-view .page { max-width: none; padding: 24px clamp(16px,6vw,140px) 80px; gap: 16px; }
+.vehicle-view .page { max-width: 1680px; padding: 24px clamp(16px,4vw,72px) 24px; gap: 16px; }
+.vehicle-view .quote-bar {
+  width: fit-content;
+  max-width: calc(100% - 24px);
+  margin: 0 clamp(12px,4vw,72px) 12px auto;
+  padding: 6px 8px 6px 16px;
+  border-radius: 14px;
+  font-size: 14px;
+}
+.vehicle-view .quote-bar .primary { padding: 9px 14px; white-space: nowrap; }
 .vehicle-view .bar { padding-inline: clamp(16px,6vw,140px); }
 .vehicle-card { border-left: 4px solid var(--accent); }
 .vc-top h2 { font-weight: 700; margin-bottom: 4px; }
@@ -454,7 +474,7 @@ footer.fineprint { line-height: 1.6; color: var(--muted); }
 .cat:hover:enabled { background: var(--surface); }
 .cat.on, .cat.on:hover { background: var(--accent-soft); }
 .cat.on .cat-check { color: white; background: var(--accent); border-color: var(--accent); }
-.result-section { position: relative; overflow-wrap: anywhere; }
+.result-section { position: relative; overflow-wrap: anywhere; scroll-margin-top: 86px; }
 .result-section > details > summary { padding-right: 58px; }
 .remove-category { position: absolute; top: 9px; right: 8px; }
 .result-body { padding: 0 16px 16px; }
@@ -462,10 +482,38 @@ footer.fineprint { line-height: 1.6; color: var(--muted); }
 .result-body .parts li { padding-block: 10px; }
 .price-panel .panel-head { flex-wrap: wrap; }
 @media (min-width: 960px) {
-  .parts-layout:has(.result-section) { grid-template-columns: clamp(330px,30%,440px) minmax(0,1fr); gap: 18px; }
+  .parts-layout:has(.result-section) { grid-template-columns: clamp(320px,30%,400px) minmax(0,1fr); gap: 18px; }
+  .categories:not(.browse) {
+    display: flex;
+    flex-direction: column;
+    max-height: calc(100dvh - 102px);
+    overflow: hidden;
+  }
+  .categories:not(.browse) .category-list {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-gutter: stable;
+  }
+  .part-results:has(.result-section) {
+    position: sticky;
+    top: 86px;
+    max-height: calc(100dvh - 102px);
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-gutter: stable;
+    padding-right: 4px;
+  }
+  .categories:not(.browse) .cat { padding: 10px 12px; }
+  .categories:not(.browse) .cat-sources { display: none; }
+  .categories:not(.browse) .cat-check { grid-row: 1; }
+  .categories:not(.browse) .cat.on { box-shadow: inset 3px 0 var(--accent); }
 }
 @media (max-width: 760px) {
-  .vehicle-view .page { padding: 14px 12px 82px; }
+  .vehicle-view .page { padding: 14px 12px 24px; }
+  .result-section { scroll-margin-top: 116px; }
   .vehicle-view .bar { padding-inline: 16px; }
   .categories summary { font-size: 14px; padding: 12px; gap: 6px; }
   .result-body { padding-inline: 10px; }

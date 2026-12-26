@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Optional
 
 from fastapi import APIRouter, HTTPException
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from src.models.vehicle import normalize_vin
 from src.parts_sources import CategoryNotFound, VehicleNeedsSelection
@@ -13,11 +13,21 @@ from src.parts_sources import CategoryNotFound, VehicleNeedsSelection
 router = APIRouter()
 
 
+class SelectedPart(BaseModel):
+    key: str
+    name: str
+    category: str
+    group: str
+    query: str = Field(min_length=1, max_length=100)
+    query_type: str
+
+
 class QuoteRequest(BaseModel):
     """Fiyat teklifi isteği: şaşe no, kategoriler ve (varsa) ruhsat bilgileri."""
 
     vin: str
-    categories: list[str]
+    categories: list[str] = []
+    items: list[SelectedPart] | None = None
     brand: Optional[str] = None
     model: Optional[str] = None
     year: Optional[int] = None
@@ -82,6 +92,7 @@ def pricing_quote(request: QuoteRequest):
         return build_quote(
             vin,
             request.categories,
+            selected_items=[item.model_dump() for item in request.items] if request.items is not None else None,
             hints=hints,
             brand=request.brand,
             model=request.model,

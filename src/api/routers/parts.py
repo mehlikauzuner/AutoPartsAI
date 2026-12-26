@@ -8,6 +8,7 @@ from src.models.vehicle import normalize_vin
 from src.parts_lookup.catalog import CatalogUnavailable, search_parts
 from src.parts_lookup.niken import NikenUnavailable, lookup_bulbs
 from src.parts_sources import CategoryNotFound, VehicleNeedsSelection, fetch_category, list_categories
+from src.parts_sources.categories import CATEGORIES, bosch_icon
 
 router = APIRouter()
 
@@ -22,6 +23,8 @@ def get_parts_by_vin(
         description="İsteğe bağlı parça adı, kategorisi veya numarası",
     ),
     candidate: str | None = Query(default=None, max_length=250),
+    brand: str | None = Query(default=None, max_length=40, description="Ruhsattaki marka"),
+    model: str | None = Query(default=None, max_length=120, description="Ruhsattaki araç model adı"),
     engine_code: str | None = Query(default=None, max_length=8, description="Ruhsattaki motor no harf öneki, ör. DCX"),
     power_kw: int | None = Query(default=None, ge=1, le=2000, description="Ruhsattaki motor gücü (kW)"),
     displacement_cc: int | None = Query(default=None, ge=50, le=20000, description="Silindir hacmi (cm³)"),
@@ -39,6 +42,8 @@ def get_parts_by_vin(
         hints = {
             key: value
             for key, value in {
+                "brand": brand.strip() if brand else None,
+                "model": model.strip() if model else None,
                 "engine_code": engine_code.strip().upper() if engine_code else None,
                 "power_kw": power_kw,
                 "displacement_cc": displacement_cc,
@@ -68,10 +73,25 @@ def get_parts_by_vin(
                 "message": result["notice"],
                 "candidates": result.get("candidates", []),
                 "ranked": result.get("ranked"),
+                "applied_filters": result.get("applied_filters", []),
+                "unavailable_filters": result.get("unavailable_filters", []),
                 "vin": normalized_vin,
             },
         )
-    return result
+    return {
+        **result,
+        "categories": [
+            {
+                **group,
+                "icon": bosch_icon(group["category"]),
+                "covered": any(
+                    category.bosch_category and category.bosch_category.search(group["category"])
+                    for category in CATEGORIES
+                ),
+            }
+            for group in result.get("categories", [])
+        ],
+    }
 
 
 @router.get("/parts/categories")
@@ -92,6 +112,7 @@ def get_parts_by_category(
     brand: str | None = Query(default=None, max_length=40),
     model: str | None = Query(default=None, max_length=60),
     type_code: str | None = Query(default=None, max_length=25, description="Ruhsattaki tipi (ör. 356)"),
+    candidate: str | None = Query(default=None, max_length=250),
 ):
     """Seçilen parça kategorisi için tüm kaynakların sonuçlarını döndürür.
 
@@ -122,6 +143,7 @@ def get_parts_by_category(
             model=model,
             year=year,
             type_code=type_code,
+            candidate=candidate,
         )
     except CategoryNotFound as error:
         raise HTTPException(status_code=404, detail="Böyle bir parça kategorisi yok.") from error

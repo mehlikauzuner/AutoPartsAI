@@ -11,7 +11,8 @@ from datetime import datetime, timezone
 from typing import Any, Callable
 
 from src.parts_sources import fetch_category
-from src.pricing.suppliers import search_all
+from src.pricing.market_ranges import suggested_range
+from src.pricing.suppliers import NoSupplierConfigured, search_all
 
 # Fiyatlanacak kaynaklar: OEM numarası veren Teknorot ve parça numarası veren Bosch.
 PRICED_SOURCES = ("teknorot", "bosch")
@@ -67,6 +68,7 @@ def build_quote(
     vin: str,
     categories: list[str],
     *,
+    selected_items: list[dict[str, Any]] | None = None,
     hints: dict[str, Any] | None = None,
     brand: str | None = None,
     model: str | None = None,
@@ -76,16 +78,28 @@ def build_quote(
 ) -> dict[str, Any]:
     items: list[dict[str, Any]] = []
     vehicle_name = None
+    if selected_items is not None:
+        items = [dict(item) for item in selected_items]
+        categories = []
     for key in categories:
         result = fetch_category(key, vin, hints=hints, brand=brand, model=model, year=year, type_code=type_code)
         vehicle_name = vehicle_name or result.get("vehicle")
         items.extend(collect_items(result))
 
-    found = pricer([item["query"] for item in items]) if items else {"offers": {}, "suppliers": []}
+    queries = list(dict.fromkeys(item["query"] for item in items))
+    found = {"offers": {}, "suppliers": []}
+    if queries:
+        try:
+            found = pricer(queries)
+        except NoSupplierConfigured:
+            if selected_items is None:
+                raise
     total_best = 0.0
     priced = 0
     for item in items:
-        offers = found["offers"].get(item["query"].replace(" ", "").upper(), [])[:MAX_OFFERS]
+        code = item["query"].replace(" ", "").upper()
+        offers = found["offers"].get(code, [])[:MAX_OFFERS]
+        item["market"] = None if offers else suggested_range(item)
         best_index = pick_best(offers)
         item["offers"] = offers
         item["best_index"] = best_index

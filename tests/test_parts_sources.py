@@ -98,5 +98,23 @@ def test_ambiguous_vehicle_returns_409(monkeypatch):
     assert response.json()["detail"]["candidates"] == ["A", "B"]
 
 
+def test_selected_candidate_is_forwarded_to_catalog(monkeypatch):
+    candidate = "VW Golf VI 1.6 TDI • 2009 - 2013 • 77kW • CAYC"
+    captured = {}
+
+    def fake_search(vin, query=None, vehicle_hint=None, selected_candidate=None):
+        captured["candidate"] = selected_candidate
+        return BOSCH_RESULT
+
+    monkeypatch.setattr(service, "search_parts", fake_search)
+    response = client.get(
+        "/parts/by-category/filtre",
+        params={"vin": VIN, "candidate": candidate},
+    )
+
+    assert response.status_code == 200
+    assert captured["candidate"] == candidate
+
+
 def test_unknown_category_is_404():
     assert client.get("/parts/by-category/yok", params={"vin": VIN}).status_code == 404

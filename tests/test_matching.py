@@ -1,4 +1,4 @@
-from src.parts_lookup.matching import auto_pick, rank_candidates, score_candidate
+from src.parts_lookup.matching import auto_pick, exact_model_candidate, rank_candidates, score_candidate
 from src.vehicle_detection.parser import extract_engine_details
 
 PASSAT = [
@@ -92,3 +92,15 @@ def test_bosch_filter_values_turkish_uppercase():
     assert _bosch_filter_values({"power_kw": 88, "fuel_type": "DİZEL", "year": 2015}) == [
         ("Güç (kW)", "88.00"), ("Yakıt tipi", "Dizel"), ("Yıl", "2015"),
     ]
+
+
+def test_exact_model_candidate_selects_only_one_normalized_match():
+    candidates = [
+        "Fiat Ducato Maxi 20 120 MultiJet • 2006 - 2014 • 88kW",
+        "Fiat Ducato 17 120 MultiJet • 2006 - 2014 • 88kW",
+    ]
+
+    assert exact_model_candidate(candidates, "Ducato Maxi 20 120 MultiJet") == candidates[0]
+    assert exact_model_candidate(candidates, "Ducato") is None
+    assert exact_model_candidate(candidates, "Ducato 120 MultiJet") is None
+    assert exact_model_candidate(candidates, None) is None
