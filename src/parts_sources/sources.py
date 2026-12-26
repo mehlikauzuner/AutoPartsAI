@@ -65,7 +65,7 @@ class BoschSource(PartSource):
         if category.bosch_category is None:
             return _result(self, "empty", notice="Bu kategori Bosch kataloğunda yok.")
         parts = [
-            part
+            {**part, "category": group["category"]}
             for group in result.get("categories", [])
             if category.bosch_category.search(group["category"])
             for part in group["parts"]
@@ -75,11 +75,15 @@ class BoschSource(PartSource):
                            url=result.get("catalog_url"))
 
         groups = [{"label": slot.label, "parts": []} for slot in category.slots]
+        unmatched = {}
         for part in parts:
             item = {"name": part["name"], "part_number": part["part_number"], "brand": "Bosch"}
             index = next((i for i, slot in enumerate(category.slots) if slot.pattern.search(part["name"])), None)
-            if index is not None:
+            if index is None:
+                unmatched.setdefault(part["category"], []).append(item)
+            else:
                 groups[index]["parts"].append(item)
+        groups.extend({"label": label, "parts": rows} for label, rows in unmatched.items())
         groups = [group for group in groups if group["parts"]]
         if not groups:
             return _result(self, "empty", notice="Bu kategoride tanımlı parça gruplarıyla eşleşen ürün yok.",

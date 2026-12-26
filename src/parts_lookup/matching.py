@@ -32,7 +32,8 @@ _YEARS = re.compile(r"(?:\d{2}\.)?((?:19|20)\d{2})\s*[-–]\s*(?:(?:\d{2}\.)?((?
 _CODE = re.compile(r"\b([A-Z]{3,4}\d?)\b")
 # Sürüm adlarında motor kodu sanılmaması gereken büyük harfli kelimeler
 _NOT_CODES = {"TDI", "TSI", "TFSI", "FSI", "MPI", "GTI", "DCI", "CDI", "HDI", "TCE", "LPG", "CNG",
-              "AWD", "FWD", "RWD", "VW", "BMW", "AMG", "TDCI", "CRDI", "JTD", "SUV", "VAN", "KW", "PS"}
+              "AWD", "FWD", "RWD", "VW", "BMW", "AMG", "TDCI", "CRDI", "JTD", "SUV", "VAN", "KW", "PS",
+              "FIAT", "MAXI"}
 
 
 @dataclass
@@ -110,11 +111,15 @@ def score_candidate(name: str, hints: dict[str, Any]) -> RankedCandidate:
     # Motor kodu: ruhsattaki motor numarası öneki (ör. DCX) Bosch'taki koda (ör. DCXA) uyar mı?
     code = (hints.get("engine_code") or "").strip().upper()
     if code:
-        codes = [c for c in _CODE.findall(name.upper()) if c not in _NOT_CODES]
-        if any(c.startswith(code) or code.startswith(c) for c in codes):
+        upper_name = name.upper()
+        # Catalog engine identifiers often contain digits in the middle (F1AE0481D),
+        # so the word-only code regex misses them. Match the registration prefix directly.
+        if re.search(rf"(?<![A-Z0-9]){re.escape(code)}[A-Z0-9]*", upper_name):
             hit("engine_code", f"motor kodu {code}")
-        elif codes:
-            miss("engine_code", f"motor kodu {code} ≠ {', '.join(codes)}")
+        else:
+            codes = [c for c in _CODE.findall(upper_name) if c not in _NOT_CODES]
+            if codes:
+                miss("engine_code", f"motor kodu {code} ≠ {', '.join(codes)}")
 
     # Motor gücü (kW)
     kw = hints.get("power_kw")
@@ -180,7 +185,22 @@ def auto_pick(ranked: list[RankedCandidate]) -> RankedCandidate | None:
     return best
 
 
+def exact_model_candidate(candidates: list[str], model: str | None) -> str | None:
+    """Ruhsattaki tam model adı Bosch adaylarından yalnızca birine uyuyorsa onu seç."""
+    if not model or len(model.strip()) < 6:
+        return None
+
+    def normalize(value: str) -> str:
+        return re.sub(r"[^a-z0-9]+", " ", value.casefold()).strip()
+
+    needle = normalize(model)
+    if not needle:
+        return None
+    matches = [name for name in candidates if needle in normalize(name)]
+    return matches[0] if len(matches) == 1 else None
+
+
 def has_hints(hints: dict[str, Any] | None) -> bool:
     return bool(hints) and any(
-        hints.get(k) for k in ("engine_code", "power_kw", "displacement_cc", "engine", "fuel_type", "year")
+        hints.get(k) for k in ("model", "engine_code", "power_kw", "displacement_cc", "engine", "fuel_type", "year")
     )

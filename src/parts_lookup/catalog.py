@@ -14,7 +14,7 @@ from typing import Any
 from playwright.sync_api import Error as PlaywrightError, TimeoutError as PlaywrightTimeoutError, sync_playwright
 
 from src.models.vehicle import Vehicle
-from src.parts_lookup.matching import auto_pick, has_hints, rank_candidates
+from src.parts_lookup.matching import auto_pick, exact_model_candidate, has_hints, rank_candidates
 
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
@@ -71,10 +71,16 @@ def _connect_cache() -> sqlite3.Connection:
     return connection
 
 
-def _get_cached_result(vin: str) -> dict[str, Any] | None:
+def _cache_hash(vin: str, candidate: str | None = None) -> str:
+    # Keep a VIN-level key for the candidate list and one key per selected variant.
+    value = vin if not candidate else f"{vin}\n{candidate}"
+    return hashlib.sha256(value.encode("utf-8")).hexdigest()
+
+
+def _get_cached_result(vin: str, candidate: str | None = None) -> dict[str, Any] | None:
     # Süresi dolmamış eşleşmeyi bul; ham VIN veritabanında tutulmaz.
     now = datetime.now(timezone.utc)
-    vin_hash = hashlib.sha256(vin.encode("ascii")).hexdigest()
+    vin_hash = _cache_hash(vin, candidate)
     with _connect_cache() as connection:
         row = connection.execute(
             "SELECT result_json, cached_at, expires_at FROM catalog_cache WHERE vin_hash = ?",
@@ -99,12 +105,12 @@ def _get_cached_result(vin: str) -> dict[str, Any] | None:
     return result
 
 
-def _save_cached_result(vin: str, result: dict[str, Any]) -> None:
+def _save_cached_result(vin: str, result: dict[str, Any], candidate: str | None = None) -> None:
     # Sonucu belirlenen TTL süresince sakla ve varsa eski kaydı güncelle.
     now = datetime.now(timezone.utc)
     ttl_hours = max(1, int(os.getenv("AUTOPARTS_CACHE_TTL_HOURS", "168")))
     expires_at = now + timedelta(hours=ttl_hours)
-    vin_hash = hashlib.sha256(vin.encode("ascii")).hexdigest()
+    vin_hash = _cache_hash(vin, candidate)
     stored = {key: value for key, value in result.items() if key not in {"cache_hit", "cached_at", "vin"}}
     with _connect_cache() as connection:
         connection.execute(
@@ -126,7 +132,7 @@ def _save_cached_result(vin: str, result: dict[str, Any]) -> None:
 
 
 # Bosch araç aramasındaki filtre kutuları (aria-label) ve ruhsat ipuçlarının karşılıkları.
-BOSCH_FILTER_LABELS = {"power_kw": "Güç (kW)", "fuel_type": "Yakıt tipi", "year": "Yıl"}
+BOSCH_FILTER_LABELS = {"model": "Model tipi", "power_kw": "Güç (kW)", "fuel_type": "Yakıt tipi", "year": "Yıl"}
 BOSCH_FUEL_VALUES = {"dizel": "Dizel", "benzin": "Benzin", "lpg": "LPG", "hybrid": "Hibrit", "elektrik": "Elektrik"}
 
 
@@ -135,6 +141,12 @@ def _bosch_filter_values(hints: dict[str, Any] | None) -> list[tuple[str, str]]:
     if not hints:
         return []
     values: list[tuple[str, str]] = []
+    model = str(hints.get("model") or "").strip()
+    brand = str(hints.get("brand") or "").strip()
+    if brand and model.casefold().startswith(brand.casefold()):
+        model = model[len(brand):].strip(" :-")
+    if model:
+        values.append((BOSCH_FILTER_LABELS["model"], model))
     kw = hints.get("power_kw")
     if kw:
         values.append((BOSCH_FILTER_LABELS["power_kw"], f"{float(kw):.2f}"))
@@ -171,37 +183,54 @@ def _click(locator: Any) -> None:
         locator.dispatch_event("click")
 
 
-def _apply_bosch_filters(page: Any, hints: dict[str, Any] | None) -> list[str]:
-    """Sürüm listesi görünmüyorsa Bosch'un kendi filtrelerini ruhsat bilgileriyle doldurur.
+def _apply_bosch_filters(page: Any, hints: dict[str, Any] | None) -> tuple[list[str], list[str]]:
+    """Bosch'un VIN sonuçlarını ruhsattaki model, güç, yakıt ve yıl bilgileriyle daraltır.
 
     Bosch bir VIN için yüzlerce sürüm bulduğunda listeyi göstermez ve aramayı daraltmayı ister.
     Yalnızca Bosch'un sunduğu seçenekler seçilir; eşleşen seçenek yoksa o filtre atlanır.
-    Döndürülen liste uygulanan filtreleri açıklar (ör. ["Güç (kW): 88.00"]).
+    Uygulanan ve Bosch'ta karşılığı olmayan filtreleri ayrı döndürür.
     """
     applied: list[str] = []
+    unavailable: list[str] = []
     _dismiss_privacy_banner(page)
     for label, value in _bosch_filter_values(hints):
-        if page.locator('a[id^="vehicle"]').count():
-            break
         dropdown = page.locator(".A-AA-SearchDropDown").filter(has=page.locator(f'[role="listbox"][aria-label="{label}"]'))
         if not dropdown.count():
-            continue
-        option = dropdown.first.locator(f'.A-AA-SearchDropDown__optionItem[data-value="{value}"]')
-        if not option.count():
+            unavailable.append(f"{label}: Bosch filtresinde yok")
             continue
         try:
             _click(dropdown.first.locator('[role="listbox"]'))
             page.wait_for_timeout(300)
+            if label == BOSCH_FILTER_LABELS["model"]:
+                options = dropdown.first.locator(".A-AA-SearchDropDown__optionItem")
+                target = _norm(value)
+                matches = [
+                    options.nth(index)
+                    for index in range(options.count())
+                    if target and target in _norm(options.nth(index).inner_text())
+                ]
+                if len(matches) != 1:
+                    page.keyboard.press("Escape")
+                    unavailable.append(f"{label}: {value} için tek bir seçenek yok")
+                    continue
+                option = matches[0]
+            else:
+                option = dropdown.first.locator(f'.A-AA-SearchDropDown__optionItem[data-value="{value}"]')
+                if not option.count():
+                    page.keyboard.press("Escape")
+                    unavailable.append(f"{label}: {value} seçeneği yok")
+                    continue
             _click(option.first)
             page.wait_for_timeout(1500)
             applied.append(f"{label}: {value}")
         except PlaywrightError:
+            unavailable.append(f"{label}: uygulanamadı")
             continue
     try:
         page.locator('a[id^="vehicle"]').first.wait_for(state="visible", timeout=6000)
     except PlaywrightTimeoutError:
         pass
-    return applied
+    return applied, unavailable
 
 
 def _norm(value: str) -> str:
@@ -326,9 +355,7 @@ class BoschWebCatalog:
                 except PlaywrightTimeoutError:
                     pass
 
-                applied_filters: list[str] = []
-                if not page.locator('a[id^="vehicle"]').count():
-                    applied_filters = _apply_bosch_filters(page, vehicle_hint)
+                applied_filters, unavailable_filters = _apply_bosch_filters(page, vehicle_hint)
                 candidates = page.locator('a[id^="vehicle"]').all()
                 candidate_names = [candidate.inner_text().strip() for candidate in candidates]
                 chosen: str | None = None
@@ -351,10 +378,13 @@ class BoschWebCatalog:
                 elif len(candidate_names) == 1:
                     chosen = candidate_names[0]
                 elif candidate_names and has_hints(vehicle_hint):
-                    # Ruhsattaki motor kodu / kW ile tek bir sürüm açıkça öne çıkıyorsa onu seç.
-                    auto_selected = auto_pick(ranked)
-                    if auto_selected:
-                        chosen = auto_selected.name
+                    # Ruhsattaki tam model adı tek adaya uyuyorsa bu, genel motor ipuçlarından daha belirleyicidir.
+                    chosen = exact_model_candidate(candidate_names, (vehicle_hint or {}).get("model"))
+                    # Model adı yetersizse motor kodu / kW ile tek bir sürüm açıkça öne çıkmasını dene.
+                    if not chosen:
+                        auto_selected = auto_pick(ranked)
+                        if auto_selected:
+                            chosen = auto_selected.name
 
                 if candidate_names and not chosen:
                     browser.close()
@@ -366,6 +396,7 @@ class BoschWebCatalog:
                         "candidates": [r.name for r in ranked],
                         "ranked": ranked_payload,
                         "applied_filters": applied_filters,
+                        "unavailable_filters": unavailable_filters,
                         "notice": "VIN birden fazla araç seçeneği verdi. Parça uyumluluğunu doğrulamak için doğru motor sürümünü seçin.",
                     }
 
@@ -381,12 +412,21 @@ class BoschWebCatalog:
                     }
 
                 if chosen:
-                    page.locator('a[id^="vehicle"]').filter(has_text=chosen).first.press("Enter")
+                    selected_link = page.locator('a[id^="vehicle"]').filter(has_text=chosen).first
+                    selected_link.scroll_into_view_if_needed(timeout=5000)
+                    _click(selected_link)
+                    # Bosch loads the product view after the vehicle row's click handler runs.
+                    page.wait_for_timeout(800)
                 try:
-                    page.locator(".product-result-list__section").first.wait_for(state="visible", timeout=20000)
+                    # Bosch'un araç seçimi sonrası ürün listesini oluşturması bazı sürümlerde
+                    # 20 saniyeyi aşabiliyor; erken timeout yanlışlıkla katalog hatası gösterir.
+                    page.locator(".product-result-list__section").first.wait_for(state="visible", timeout=45000)
                 except PlaywrightTimeoutError as error:
+                    body_text = page.locator("body").inner_text().casefold()
                     browser.close()
-                    raise CatalogNoFitment("Bu VIN için eşleşen parça bulunamadı. VIN ve araç bilgilerini kontrol edin.") from error
+                    if any(phrase in body_text for phrase in ("parça bulunamadı", "ürün bulunamadı", "sonuç bulunamadı")):
+                        raise CatalogNoFitment("Bosch bu araç sürümü için parça eşleşmesi bulamadı.") from error
+                    raise CatalogUnavailable("Bosch araç sürümünü seçti ancak parça sonuç ekranı yüklenmedi.") from error
 
                 _load_all_category_products(page)
 
@@ -427,9 +467,37 @@ def search_parts(
     """VIN ile ara, sonucu önbelleğe al ve istenirse ürünlere göre filtrele."""
     # Önce önbelleğe bak; yoksa Bosch'tan ara ve başarılı sonucu sakla.
     normalized_vin = vin.strip().upper()
-    if not selected_candidate:
-        cached = _get_cached_result(normalized_vin)
-        if cached:
+    cached = _get_cached_result(normalized_vin)
+    if selected_candidate:
+        selected_cache = _get_cached_result(normalized_vin, selected_candidate)
+        if selected_cache and selected_cache.get("status") == "ok":
+            return _filter_result(selected_cache, query)
+    if cached:
+        cached_name = (cached.get("vehicle") or {}).get("selected")
+        cached_candidates = cached.get("candidates") or []
+        if selected_candidate and cached_name == selected_candidate and cached.get("status") == "ok":
+            _save_cached_result(normalized_vin, cached, selected_candidate)
+            return _filter_result(cached, query)
+        if not selected_candidate and len(cached_candidates) > 1:
+            # Reuse the known Bosch options but recalculate match reasons with current code/hints.
+            ranked = rank_candidates(cached_candidates, vehicle_hint)
+            return {
+                "status": "ambiguous",
+                "source": cached.get("source", "bosch_web"),
+                "vin": normalized_vin,
+                "vehicle": vehicle_hint,
+                "candidates": [item.name for item in ranked],
+                "ranked": [item.to_dict() for item in ranked] if has_hints(vehicle_hint) else None,
+                "applied_filters": cached.get("applied_filters", []),
+                "unavailable_filters": cached.get("unavailable_filters", []),
+                "notice": "Kayıtlı Bosch seçenekleri ruhsat bilgileriyle eşleştirildi. Uygun sürümü seçin.",
+                "cache_hit": True,
+            }
+        model_hint = (vehicle_hint or {}).get("model")
+        # Only reuse a single-vehicle cache when it does not contradict the registration model.
+        if not selected_candidate and not cached_candidates and (
+            not model_hint or (cached_name and exact_model_candidate([cached_name], model_hint))
+        ):
             return _filter_result(cached, query)
 
     # Geçici tarayıcı veya ağ hatalarında bir kez daha dene; gerçek eşleşme yoksa tekrarlama.
@@ -442,8 +510,26 @@ def search_parts(
         except CatalogUnavailable:
             if attempt == 1:
                 raise
-    if result["status"] == "ok":
+    if result["status"] == "ambiguous":
         _save_cached_result(normalized_vin, result)
+    elif result["status"] == "ok":
+        selected_name = (result.get("vehicle") or {}).get("selected")
+        if selected_name:
+            _save_cached_result(normalized_vin, result, selected_name)
+        if result.get("candidates"):
+            candidate_list = {
+                "status": "ambiguous",
+                "source": result.get("source", "bosch_web"),
+                "vin": normalized_vin,
+                "candidates": result["candidates"],
+                "ranked": result.get("ranked"),
+                "applied_filters": result.get("applied_filters", []),
+                "unavailable_filters": result.get("unavailable_filters", []),
+                "notice": "Kayıtlı Bosch seçenekleri ruhsat bilgileriyle eşleştirildi. Uygun sürümü seçin.",
+            }
+            _save_cached_result(normalized_vin, candidate_list)
+        else:
+            _save_cached_result(normalized_vin, result)
     result["cache_hit"] = False
     return _filter_result(result, query)
 
