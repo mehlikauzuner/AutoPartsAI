@@ -648,3 +648,80 @@ footer.fineprint { line-height: 1.6; color: var(--muted); }
 .mv-delta { font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .mv-time { text-align: right; white-space: nowrap; }
 @media (max-width: 600px) { .moves li { grid-template-columns: 64px 1fr auto; } .mv-time { display: none; } }
+
+/* İlk tasarım iyileştirmeleri */
+.intro {
+  border-radius: 0;
+}
+
+.entry {
+  border-radius: 14px;
+  box-shadow: 0 10px 30px rgba(24, 31, 40, 0.06);
+}
+
+.vin-box {
+  border-radius: 12px;
+  transition: border-color 0.2s, box-shadow 0.2s;
+}
+
+.vin-box:focus-within {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+
+.drop {
+  border-radius: 12px;
+  transition: background 0.2s, border-color 0.2s;
+}
+
+/* Ana ekran - belirgin tasarım düzenlemesi */
+.catalog .intro {
+  min-height: 280px;
+  border-radius: 0 0 20px 20px;
+  background:
+    linear-gradient(105deg, #111923 25%, #26394d 100%);
+  padding-top: 60px;
+  padding-bottom: 60px;
+}
+
+.catalog .intro h1 {
+  font-weight: 800;
+  letter-spacing: -1.5px;
+}
+
+.catalog .entry {
+  margin: 28px var(--gutter);
+  padding: 32px;
+  border: 1px solid #e0e5eb;
+  border-radius: 18px;
+  box-shadow: 0 12px 35px rgba(24, 31, 40, 0.09);
+}
+
+.catalog .vin-box {
+  min-height: 68px;
+  border: 2px solid #cbd2dc;
+  border-radius: 14px;
+  background: #fff;
+}
+
+.catalog .vin-box:focus-within {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 4px var(--accent-soft);
+}
+
+.catalog .vin-box .primary {
+  border-radius: 10px;
+  padding-inline: 24px;
+}
+
+.catalog .drop {
+  min-height: 150px;
+  border: 2px dashed #aab4bf;
+  border-radius: 16px;
+  background: #f8fafc;
+}
+
+.catalog .drop:hover {
+  background: #fff1ee;
+  border-color: var(--accent);
+}
