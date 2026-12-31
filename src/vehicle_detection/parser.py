@@ -1,3 +1,4 @@
+
 import json
 import re
 from difflib import SequenceMatcher
@@ -11,7 +12,7 @@ from src.vehicle_detection.vin import has_valid_check_digit, normalize_vin
 
 @lru_cache(maxsize=1)
 def _synthetic_vehicles() -> tuple[dict, ...]:
-    # Sentetik kayıt dosyasını her OCR alanı için yeniden okumamak üzere bellekte tut.
+    # Cache synthetic vehicle records to avoid repeated file reads during OCR parsing.
     path = Path(__file__).resolve().parents[2] / "config" / "synthetic_vehicles.json"
     try:
         return tuple(json.loads(path.read_text(encoding="utf-8")))
@@ -20,7 +21,7 @@ def _synthetic_vehicles() -> tuple[dict, ...]:
 
 
 def normalize_turkish_characters(text: str) -> str:
-    """OCR metnindeki Türkçe harfleri düzenli ifadeler için sadeleştirir."""
+    """Simplifies Turkish characters in OCR text for regular expression matching."""
     return text.translate(str.maketrans({
         "Ç": "C", "ç": "c", "Ğ": "G", "ğ": "g",
         "İ": "I", "ı": "i", "Ö": "O", "ö": "o",
@@ -35,29 +36,35 @@ _ENGINE_CODE = re.compile(r"^([A-Z]{3,4})\d{4,}$")
 
 
 def extract_engine_details(text: str) -> dict:
-    """Ruhsat metninden motor gücü (kW), silindir hacmi, motor no ve motor kodunu çıkarır.
+    """Extracts engine power, displacement, engine number, and engine code from registration text.
 
-    Motor kodu, motor numarasının harf önekidir (ör. 'DCX 123456' -> 'DCX'); bu kural
-    VW grubu gibi birçok üreticide geçerlidir ama her markada garanti değildir.
+    The engine code is derived from the alphabetical prefix of the engine number.
+    This convention is common among manufacturers such as the VW Group, but is
+    not guaranteed to apply to every manufacturer.
     """
     text = normalize_turkish_characters(text)
     details: dict = {}
+
+    # Extract engine displacement and power using registration field patterns.
     if match := _DISPLACEMENT.search(text):
         details["displacement_cc"] = int(re.sub(r"[.,]", "", match.group(1)))
     if match := _POWER.search(text):
         details["power_kw"] = int(match.group(1))
+
     if match := _ENGINE_NO.search(text):
         engine_number = re.sub(r"[^A-Z0-9]", "", match.group(1).split("\n")[0].upper())
         if len(engine_number) >= 5:
             details["engine_number"] = engine_number
+            # Identify the engine code from its alphabetical prefix when the format matches.
             if code := _ENGINE_CODE.match(engine_number):
                 details["engine_code"] = code.group(1)
     return details
 
 
 def extract_vin(text: str) -> Optional[str]:
-    """OCR metninden 17 karakterli VIN numarasini cikarir."""
-    # VIN etiketinin yanındaki OCR metnini al; satır içi boşluk ve tireleri temizle.
+    """Extracts a 17-character VIN from OCR text."""
+
+    # Search for VIN and chassis number labels, then clean OCR spacing and separators.
     patterns = [
         r"VIN\)?\s*[:|]?\s*([A-Z0-9][A-Z0-9\s-]{15,28})",
         r"SASI\s*NO\s*[:|]?\s*([A-Z0-9][A-Z0-9\s-]{15,28})"
@@ -70,6 +77,8 @@ def extract_vin(text: str) -> Optional[str]:
             if not 16 <= len(raw) <= 18:
                 continue
             raw_candidates.append(raw)
+
+            # Correct common OCR character confusions before VIN validation.
             corrected = raw.translate(str.maketrans({"O": "0", "Q": "0", "I": "1"}))
             try:
                 candidate = normalize_vin(corrected)
@@ -77,13 +86,14 @@ def extract_vin(text: str) -> Optional[str]:
                     return candidate
             except ValueError:
                 pass
-            # Kontrol hanesi zorunlu olmayan eski araçların VIN'lerini de kabul et.
+
+            # Accept older vehicle VINs that may not require a valid check digit.
             try:
                 return normalize_vin(corrected)
             except ValueError:
                 continue
 
-    # Bilinen demo VIN'lerinde en fazla iki OCR karakter hatasını düzelt.
+    # Compare uncertain OCR readings against known demo VINs to correct minor errors.
     known_vins = [row["vin"] for row in _synthetic_vehicles()]
     for raw in raw_candidates:
         corrected = raw.translate(str.maketrans({"O": "0", "Q": "0", "I": "1"}))
@@ -93,23 +103,26 @@ def extract_vin(text: str) -> Optional[str]:
             if score >= 15 / 17:
                 return candidate
 
-    # Güvenilir bir VIN adayı bulunamazsa boş sonuç ver.
+    # Return None when no sufficiently reliable VIN candidate is found.
     return None
 
 
 def extract_vehicle_info(text: str) -> Vehicle:
-    """OCR metninden arac bilgilerini cikarir ve Vehicle nesnesi olusturur."""
+    """Extracts vehicle information from OCR text and creates a Vehicle object."""
 
-    # Türkçe harfleri sadeleştirerek ŞASİ NO ve TİP etiketlerini eşleştir.
+    # Normalize Turkish characters to improve matching of registration field labels.
     text = normalize_turkish_characters(text)
 
-    # Hem sentetik belge hem ruhsat formatindaki alanlari tanimla
+    # Extract the VIN before parsing the remaining vehicle fields.
     vin = extract_vin(text)
-    # Demo VIN eşleşirse OCR'nin yanlış okuyabileceği araç alanlarını kayıtla tamamla.
+
+    # Use a matching synthetic record to fill in potentially misread OCR fields.
     if vin:
         for record in _synthetic_vehicles():
             if record["vin"] == vin:
                 return Vehicle(**record)
+
+    # Identify vehicle attributes using common registration document field patterns.
     brand_match = re.search(
         r"(?:Marka\s*:|MARKA)\s*([A-Za-zÇĞİÖŞÜçğıöşü-]+)",
         text,
@@ -136,11 +149,11 @@ def extract_vehicle_info(text: str) -> Vehicle:
         re.IGNORECASE
     )
 
-    # Gerekli bilgilerden biri eksikse hata ver
+    # Ensure all mandatory vehicle identification fields are available.
     if not all([vin, brand_match, model_match, year_match]):
         raise ValueError("Vehicle information is incomplete")
 
-    # Bilgileri Vehicle modeline aktar ve dogrula
+    # Build and validate the structured vehicle model using the extracted fields.
     return Vehicle(
         vin=vin,
         brand=brand_match.group(1).strip(),
