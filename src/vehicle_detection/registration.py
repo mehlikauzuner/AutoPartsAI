@@ -1,18 +1,20 @@
-"""Ruhsat OCR çıktısından alanları (şase no, motor no, marka, plaka…) ayrıştırır.
 
-Türkiye araç tescil belgesindeki etiketler AB kodlarıyla basılır:
-(A) PLAKA, (B) İLK TESCİL TARİHİ, (I) TESCİL TARİHİ, (D.1) MARKASI, (D.2) TİPİ,
-(D.3) TİCARİ ADI, (D.4) MODEL YILI, (J) ARAÇ SINIFI, (D.5) CİNSİ, (R) RENGİ,
-(P.5) MOTOR NO, (E) ŞASE NO, (P.1) SİLİNDİR HACMİ, (P.2) MOTOR GÜCÜ, (P.3) YAKIT CİNSİ.
+"""Extract vehicle information (VIN, engine number, brand, plate, etc.) from OCR results.
 
-Ayrıştırma üç katmanlıdır:
-1. Etiket kutusunu bul, değeri aynı kutunun devamında, sağındaki veya altındaki
-   kutularda ara; her alanın kendi doğrulayıcısı (VIN biçimi, tarih, yıl…) uyanı seçer.
-2. Etiket okunamadıysa tüm metinde alana özgü kalıpla ara (VIN, plaka, yakıt…).
-3. Hâlâ boşsa güvenli yedekleri kullan (ör. markayı VIN'in üretici kodundan bul).
+Labels on Turkish vehicle registration documents follow standardized EU codes:
+(A) PLATE, (B) FIRST REGISTRATION DATE, (I) REGISTRATION DATE, (D.1) BRAND,
+(D.2) TYPE, (D.3) TRADE NAME, (D.4) MODEL YEAR, (J) VEHICLE CLASS,
+(D.5) BODY TYPE, (R) COLOR, (P.5) ENGINE NUMBER, (E) VIN,
+(P.1) DISPLACEMENT, (P.2) ENGINE POWER, (P.3) FUEL TYPE.
 
-Birden fazla OCR okuması (varyant) varsa her alan için en yüksek toplam puanlı değer
-seçilir; VIN için ayrıca karakter karakter oylama yapılır.
+The extraction process follows three stages:
+1. Locate field labels and search for values in the same, adjacent, or lower OCR boxes.
+2. If a label cannot be identified, search the full text using field-specific patterns.
+3. If a field is still missing, apply safe fallback methods, such as identifying the
+   vehicle brand from the VIN manufacturer code.
+
+When multiple OCR passes are available, candidate values are scored and combined.
+VIN candidates also undergo character-by-character weighted voting.
 """
 
 from __future__ import annotations
@@ -32,7 +34,7 @@ from src.vehicle_detection.wmi import WMI_BRANDS, brand_from_vin
 
 
 # --------------------------------------------------------------------------- #
-# Sonuç modeli
+# Result model
 # --------------------------------------------------------------------------- #
 
 FIELD_LABELS_TR = {
@@ -54,13 +56,14 @@ FIELD_LABELS_TR = {
     "engine_description": "Motor",
 }
 
-# Parça aramasında en çok gereken alanlar; eksikse kullanıcıya gösterilir.
+# Fields most commonly required for parts searches.
+# Missing values from this list are shown to the user.
 KEY_FIELDS = ("vin", "engine_number", "brand", "trade_name", "model_year", "fuel_type",
               "displacement_cc", "power_kw", "plate")
 
 
 class RegistrationData(BaseModel):
-    """Ruhsattan okunan araç bilgileri."""
+    """Vehicle information extracted from the registration document."""
 
     vin: Optional[str] = None
     engine_number: Optional[str] = None
@@ -88,7 +91,7 @@ class RegistrationData(BaseModel):
 
     @property
     def model(self) -> Optional[str]:
-        """Parça aramaları için model adı: ticari ad (marka öneki atılmış) ya da tip."""
+        """Return the model name for parts searches, using the trade name or type code."""
         if self.trade_name:
             name = self.trade_name.strip()
             if self.brand and ascii_upper(name).startswith(ascii_upper(self.brand)):
@@ -101,7 +104,7 @@ class RegistrationData(BaseModel):
 
 
 # --------------------------------------------------------------------------- #
-# Metin yardımcıları
+# Text utilities
 # --------------------------------------------------------------------------- #
 
 _TR_MAP = str.maketrans({
@@ -111,7 +114,7 @@ _TR_MAP = str.maketrans({
 
 
 def ascii_upper(text: str) -> str:
-    """Türkçe karakterleri sadeleştirip büyük harfe çevirir."""
+    """Normalize Turkish characters and convert the text to uppercase."""
     return text.translate(_TR_MAP).upper()
 
 
@@ -120,13 +123,13 @@ def compact(text: str) -> str:
 
 
 def _loose(word: str) -> str:
-    """'MOTOR NO' -> harfler arasında boşluk/noktalama olabilen düzenli ifade."""
+    """Build a regex that allows spaces or punctuation between characters."""
     chars = [c for c in word if c != " "]
     return r"[^A-Z0-9]*".join(re.escape(c) for c in chars)
 
 
 # --------------------------------------------------------------------------- #
-# Alan doğrulayıcıları: ham metinden (değer, kalite 0-1) döndürür
+# Field validators: return (value, quality score between 0 and 1)
 # --------------------------------------------------------------------------- #
 
 _VIN_TO_DIGIT = str.maketrans({"O": "0", "Q": "0", "I": "1"})
@@ -136,12 +139,12 @@ _TAIL_TO_DIGIT = str.maketrans({"O": "0", "D": "0", "Q": "0", "I": "1", "L": "1"
 
 def _fix_vin_window(window: str) -> str:
     window = window.translate(_VIN_TO_DIGIT)
-    # Son dört karakter her zaman rakamdır; benzer harfleri rakama çevir.
+    # The last four VIN characters are always digits; normalize commonly confused letters.
     return window[:13] + window[13:].translate(_TAIL_TO_DIGIT)
 
 
 def find_vin(text: str) -> tuple[str, float] | None:
-    """Metindeki en olası 17 karakterli VIN'i bulur."""
+    """Find the most likely 17-character VIN in the given text."""
     best: tuple[str, float] | None = None
     for token in re.findall(r"[A-Z0-9]{16,}", compact(text)):
         for start in range(0, len(token) - 16):
@@ -153,7 +156,7 @@ def find_vin(text: str) -> tuple[str, float] | None:
                 quality += 0.2
             if has_valid_check_digit(candidate):
                 quality += 0.1
-            # Uzun bir dizinin içinden kesilen pencere daha az güvenilirdir.
+            # A window extracted from a longer sequence is considered less reliable.
             quality -= 0.05 * min(abs(len(token) - 17), 4)
             if best is None or quality > best[1]:
                 best = (candidate, quality)
@@ -260,7 +263,7 @@ def _brand(text: str) -> tuple[str, float] | None:
     for brand in _BRANDS:
         if len(brand) >= 3 and re.search(rf"(?<![A-Z]){re.escape(ascii_upper(brand))}(?![A-Z])", upper):
             return ("Mercedes-Benz" if brand == "Mercedes" else brand), 0.95
-    # Bulanık eşleşme: OCR 'FIAI', 'RENAUIT' gibi okuyabilir.
+    # Fuzzy matching handles common OCR mistakes such as 'FIAI' or 'RENAUIT'.
     for token in re.findall(r"[A-Z-]{4,}", upper):
         for brand in _BRANDS:
             key = ascii_upper(brand).replace(" ", "")
@@ -309,7 +312,7 @@ def _engine_code_from_number(engine_number: str) -> str | None:
     return None
 
 
-# (değer, OCR'nin baş harfi kaçırsa da yakalanacak çekirdek)
+# Core words are used to identify body types even when OCR misses the first character.
 _BODY_WORDS = [("Otomobil", "TOMOBIL"), ("Kamyonet", "AMYONET"), ("Kamyon", "AMYON"),
                ("Minibüs", "INIBUS"), ("Midibüs", "IDIBUS"), ("Otobüs", "TOBUS"),
                ("Motosiklet", "OTOSIKLET"), ("Panelvan", "ANELVAN"), ("Arazi taşıtı", "ARAZI TASIT"),
@@ -329,7 +332,7 @@ def _vin_validator(text: str) -> tuple[str, float] | None:
 
 
 # --------------------------------------------------------------------------- #
-# Etiket tanımları
+# Label definitions
 # --------------------------------------------------------------------------- #
 
 @dataclass
@@ -381,29 +384,31 @@ def _match_label(text: str) -> tuple[LabelRule, re.Match] | None:
 
 
 # --------------------------------------------------------------------------- #
-# Ayrıştırma
+# Parsing
 # --------------------------------------------------------------------------- #
 
-Candidate = tuple[object, float, str]  # (değer, puan, kaynak)
+Candidate = tuple[object, float, str]  # (value, score, source)
 
 
 def _candidates_from_boxes(boxes: list[OcrBox]) -> dict[str, list[Candidate]]:
     found: dict[str, list[Candidate]] = defaultdict(list)
     labels: list[tuple[OcrBox, LabelRule, re.Match]] = []
+
+    # Identify all recognized field labels before evaluating neighboring OCR boxes.
     for box in boxes:
         if matched := _match_label(box.text):
             labels.append((box, *matched))
     label_ids = {id(box) for box, _, _ in labels}
 
     for box, rule, match in labels:
-        # 1) Etiketle aynı kutuda kalan metin: "(P.5)MOTORNO552603848059695"
+        # 1) Text remaining in the same box as the field label.
         upper = ascii_upper(box.text)
         remainder = box.text[len(upper[:match.end()]):]
         if rule.field == "vin":
             remainder = re.sub(r"^\W*\(?\s*V\s*[I1]\s*N\s*\)?", "", ascii_upper(remainder))
         options: list[tuple[str, float]] = [(remainder, 1.0)]
 
-        # 2) Sağdaki ve alttaki kutular; sağdaki bir sonraki etiket sütun sınırıdır.
+        # 2) Check boxes to the right and below; the next label defines the column boundary.
         column_limit = min(
             (other.x0 for other, _, _ in labels
              if other is not box and other.x0 > box.x1 - 2 and abs(other.cy - box.cy) < 2.0 * box.h),
@@ -434,7 +439,7 @@ def _candidates_from_boxes(boxes: list[OcrBox]) -> dict[str, list[Candidate]]:
 
 
 def _global_candidates(text: str, boxes: list[OcrBox]) -> dict[str, list[Candidate]]:
-    """Etiket bulunamadığında tüm metinde alan kalıplarını arar."""
+    """Search the full OCR text for field-specific patterns when labels are unavailable."""
     found: dict[str, list[Candidate]] = defaultdict(list)
     for box in boxes:
         if result := find_vin(box.text):
@@ -444,13 +449,14 @@ def _global_candidates(text: str, boxes: list[OcrBox]) -> dict[str, list[Candida
 
     for box in boxes:
         stripped = compact(box.text)
-        # "1.0 TCe 100" gibi noktalı metinler plaka sayılmaz.
+        # Ignore dotted text such as "1.0 TCe 100" to avoid treating engine specifications as plates.
         if not re.search(r"[.,]", box.text) and _PLATE.fullmatch(stripped) and (result := _plate(stripped)):
             found["plate"].append((result[0], 0.6 * box.conf, "metin"))
         if result := _vehicle_class(box.text):
             if compact(box.text) == result[0]:
                 found["vehicle_class"].append((result[0], 0.5 * box.conf, "metin"))
 
+    # Collect detected dates in document reading order.
     dates = []
     for box in sorted(boxes, key=lambda b: (b.cy, b.x0)):
         if result := _date(box.text):
@@ -470,7 +476,8 @@ def _vote_vin(candidates: list[Candidate]) -> tuple[str, float] | None:
     vins = [(str(v), s) for v, s, _ in candidates if isinstance(v, str) and len(v) == 17]
     if not vins:
         return None
-    # Karakter karakter ağırlıklı oylama; sonuç geçerli değilse en yüksek puanlıyı al.
+
+    # Perform weighted character-by-character voting; fall back to the highest-scoring VIN if needed.
     voted = ""
     for i in range(17):
         weights: Counter = Counter()
@@ -487,8 +494,10 @@ def _vote_vin(candidates: list[Candidate]) -> tuple[str, float] | None:
 
 
 def parse_registration(ocr: OcrResult) -> RegistrationData:
-    """OCR sonuçlarından RegistrationData üretir."""
+    """Build a RegistrationData object from OCR results."""
     pooled: dict[str, list[Candidate]] = defaultdict(list)
+
+    # Aggregate field candidates from all available OCR passes.
     for ocr_pass in ocr.passes:
         for field, items in _candidates_from_boxes(ocr_pass.boxes).items():
             pooled[field].extend(items)
@@ -500,6 +509,7 @@ def parse_registration(ocr: OcrResult) -> RegistrationData:
         if not items:
             continue
         if field == "vin":
+            # Use character-level voting to reduce errors caused by inconsistent OCR readings.
             chosen = _vote_vin(items)
             if not chosen:
                 continue
@@ -518,6 +528,7 @@ def parse_registration(ocr: OcrResult) -> RegistrationData:
         data.field_confidence[field] = round(min(1.0, score / pass_count), 2)
         data.field_source[field] = source
 
+    # Apply fallback extraction for fields that could not be identified directly.
     if not data.brand and (brand := brand_from_vin(data.vin)):
         data.brand = brand
         data.field_confidence["brand"] = 0.6
