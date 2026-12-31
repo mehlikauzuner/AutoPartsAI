@@ -1,11 +1,13 @@
-"""VIN'in ilk 3 karakteri (WMI: üretici kodu) ile marka tahmini.
 
-Ruhsatta marka alanı okunamadığında yedek olarak kullanılır. Liste Türkiye'de
-yaygın markaları kapsar; eksik bir kod marka döndürmez, yanlış tahmin üretmez.
+"""Brand identification using the first three VIN characters (WMI: World Manufacturer Identifier).
+
+Used as a fallback when the brand field cannot be read from the vehicle
+registration document. The list covers commonly encountered brands in Türkiye.
+Unknown codes return no brand rather than producing an unreliable guess.
 """
 
 WMI_BRANDS: dict[str, str] = {
-    # Volkswagen grubu
+    # Volkswagen Group
     "WVW": "Volkswagen", "WV1": "Volkswagen", "WV2": "Volkswagen", "WV3": "Volkswagen",
     "3VW": "Volkswagen", "9BW": "Volkswagen", "AAV": "Volkswagen",
     "WAU": "Audi", "WA1": "Audi", "TRU": "Audi",
@@ -27,11 +29,11 @@ WMI_BRANDS: dict[str, str] = {
     "NLA": "Honda", "SHH": "Honda", "JHM": "Honda",
     "NLH": "Hyundai", "KMH": "Hyundai", "TMA": "Hyundai", "MAL": "Hyundai",
     "KNA": "Kia", "KNE": "Kia", "U5Y": "Kia", "U6Y": "Kia",
-    # Alman premium
+    # German premium brands
     "WBA": "BMW", "WBS": "BMW", "WBY": "BMW", "WMW": "Mini",
     "WDD": "Mercedes-Benz", "WDB": "Mercedes-Benz", "WDC": "Mercedes-Benz",
     "W1K": "Mercedes-Benz", "W1N": "Mercedes-Benz", "W1V": "Mercedes-Benz", "NMB": "Mercedes-Benz",
-    # Diğer
+    # Other brands
     "YV1": "Volvo", "YV4": "Volvo", "JMZ": "Mazda", "JS2": "Suzuki", "TSM": "Suzuki",
     "MMB": "Mitsubishi", "JMB": "Mitsubishi", "LRW": "Tesla", "5YJ": "Tesla", "XP7": "Tesla",
     "NLE": "Mercedes-Benz", "LSJ": "MG",
