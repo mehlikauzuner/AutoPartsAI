@@ -24,6 +24,7 @@ function loadQuote() {
 // 3) Parça butonlarından istenenler seçilir; her biri kendi kaynaklarından (Bosch, Niken, Teknorot…) veri getirir.
 
 const EMPTY_HINTS = { engine_code: "", power_kw: "", displacement_cc: "", year: "", fuel_type: "" };
+const ACTIVE_VEHICLE_KEY = "autoparts-active-vehicle";
 const HINT_FIELDS = [
   { key: "engine_code", label: "Motor kodu", ph: "DCX" },
   { key: "power_kw", label: "kW", ph: "88", type: "number" },
@@ -112,6 +113,7 @@ export default function App() {
   const categoryList = useRef(null);
   const results = useRef(null);
   const pendingCategory = useRef(false);
+  const restoredSession = useRef(false);
 
   useLayoutEffect(() => {
     if (!pendingCategory.current || !selected.length) return;
@@ -131,12 +133,42 @@ export default function App() {
     getRecentRegistrations().then(setRecent).catch(() => setRecent([]));
   }, []);
   useEffect(() => {
+    if (restoredSession.current) return;
+    restoredSession.current = true;
+    try {
+      const saved = JSON.parse(localStorage.getItem(ACTIVE_VEHICLE_KEY) || "null");
+      if (!saved?.vin) return;
+      const savedHints = saved.hints || EMPTY_HINTS;
+      setInput(saved.vin);
+      setRegistration(saved.registration || null);
+      setHints(savedHints);
+      setMode(saved.mode || "vehicle");
+      identifyVehicle(saved.vin, { candidate: saved.candidate || undefined, h: savedHints });
+    } catch {
+      localStorage.removeItem(ACTIVE_VEHICLE_KEY);
+    }
+  }, []);
+  useEffect(() => {
     try {
       localStorage.setItem("autoparts-quote", JSON.stringify(quote));
     } catch {
       /* depolama kapalıysa liste yalnızca bu oturumda kalır */
     }
   }, [quote]);
+  useEffect(() => {
+    if (!vin || !identify || !["pick", "ready"].includes(stage)) return;
+    try {
+      localStorage.setItem(ACTIVE_VEHICLE_KEY, JSON.stringify({
+        vin,
+        candidate: stage === "ready" ? identify.vehicle?.selected || null : null,
+        registration,
+        hints,
+        mode,
+      }));
+    } catch {
+      /* Depolama kapalıysa araç seçimi yalnızca bu oturumda kalır. */
+    }
+  }, [vin, identify, stage, registration, hints, mode]);
 
   function toggleQuote(item) {
     setQuote((q) => (q.some((x) => x.key === item.key)
@@ -182,6 +214,7 @@ export default function App() {
   }
 
   function reset() {
+    localStorage.removeItem(ACTIVE_VEHICLE_KEY);
     setStage("idle");
     setReviewSaving(false);
     setVin("");
@@ -197,6 +230,7 @@ export default function App() {
   }
 
   async function identifyVehicle(targetVin, { candidate, h = hints } = {}) {
+    localStorage.removeItem(ACTIVE_VEHICLE_KEY);
     const previousCandidates = candidate && identify?.candidates?.length
       ? {
           candidates: identify.candidates,
@@ -271,6 +305,7 @@ export default function App() {
 
   async function upload(file) {
     if (!file) return;
+    localStorage.removeItem(ACTIVE_VEHICLE_KEY);
     setPhoto(URL.createObjectURL(file));
     setRegistration(null);
     setIdentify(null);
